@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0f1722" />
+    <title>THANE CITY 3D — Brahmand to Ghodbunder</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Loading / Start Overlay -->
+    <div id="start-overlay" class="overlay visible">
+      <div class="start-card">
+        <div class="badge">PHASE 1 · PLAYABLE BUILD</div>
+        <h1 class="game-title">THANE <span>CITY</span> 3D</h1>
+        <p class="subtitle">Brahmand Chowk &nbsp;·&nbsp; Safe House &nbsp;·&nbsp; Ghodbunder Road Flyover</p>
+        <div class="controls-grid">
+          <div class="ctrl-item"><kbd>WASD</kbd><span>Move / Drive</span></div>
+          <div class="ctrl-item"><kbd>Mouse</kbd><span>Look / Orbit</span></div>
+          <div class="ctrl-item"><kbd>Shift</kbd><span>Sprint</span></div>
+          <div class="ctrl-item"><kbd>Space</kbd><span>Jump / Drift</span></div>
+          <div class="ctrl-item"><kbd>E</kbd><span>Enter / Exit Car</span></div>
+          <div class="ctrl-item"><kbd>T</kbd><span>Cycle Time</span></div>
+        </div>
+        <button id="play-btn" class="primary-btn" type="button">PLAY IN THANE</button>
+        <div class="touch-note">Touch controls auto-activate on mobile or via the HUD toggle.</div>
+      </div>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <!-- Top-Left: Minimap & District -->
+      <div class="hud-top-left">
+        <div class="minimap-shell">
+          <canvas id="minimap-canvas" width="160" height="160"></canvas>
+          <span class="minimap-north">N</span>
+        </div>
+        <div class="district-chip">
+          <span id="district-label">BRAHMAND</span>
+          <span id="waypoint-dist" class="waypoint-dist"></span>
+        </div>
+      </div>
+
+      <!-- Top-Center: District Banner Toast -->
+      <div id="district-toast" class="district-toast hidden">
+        <span class="toast-kicker">THANE, MAHARASHTRA</span>
+        <span id="toast-title" class="toast-title">BRAHMAND</span>
+      </div>
+
+      <!-- Top-Right: Status Bars, Cash, Weapon, Quick Actions -->
+      <div class="hud-top-right">
+        <div class="status-cluster">
+          <div class="cash-row">
+            <span class="cash-value" id="cash-value">₹ 1,500</span>
+            <span class="clock-pill" id="clock-value">08:30</span>
+          </div>
+          <div class="bar-row" title="Health">
+            <span class="bar-label">HP</span>
+            <div class="bar-track"><div id="health-bar" class="bar-fill hp" style="width: 100%"></div></div>
+          </div>
+          <div class="bar-row" title="Armor">
+            <span class="bar-label">AR</span>
+            <div class="bar-track"><div id="armor-bar" class="bar-fill ar" style="width: 65%"></div></div>
+          </div>
+          <div class="weapon-chip">
+            <span class="weapon-name" id="weapon-name">PISTOL</span>
+            <span class="weapon-ammo" id="weapon-ammo">12 / 48</span>
+          </div>
+        </div>
+        <div class="utility-btns">
+          <button id="btn-time" class="icon-btn" type="button" title="Cycle Day / Evening / Night (T)">☀</button>
+          <button id="btn-audio" class="icon-btn" type="button" title="Mute / Unmute Audio (M)">🔊</button>
+          <button id="btn-touch-toggle" class="icon-btn" type="button" title="Toggle Mobile Touch Controls">📱</button>
+        </div>
+      </div>
+
+      <!-- Bottom-Left: Mission Objective -->
+      <div class="hud-bottom-left">
+        <div class="mission-card">
+          <div class="mission-header">
+            <span class="mission-dot"></span>
+            <span id="mission-title">PHASE 1 · FREE ROAM</span>
+          </div>
+          <div id="mission-objective" class="mission-objective">
+            Enter your Sports Coupe at the Brahmand Garage (E) and drive onto the Ghodbunder Road Flyover.
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom-Center: Context Prompt -->
+      <div id="context-prompt" class="context-prompt hidden">
+        <kbd>E</kbd> <span id="context-text">Enter Thane GT</span>
+      </div>
+
+      <!-- Bottom-Right: Speedometer (when driving) & FPS -->
+      <div class="hud-bottom-right">
+        <div id="speedo" class="speedo hidden">
+          <div class="speed-num" id="speed-value">0</div>
+          <div class="speed-meta">
+            <span class="speed-unit">KM/H</span>
+            <span id="gear-value" class="gear-badge">N</span>
+          </div>
+          <div id="drift-badge" class="drift-badge hidden">DRIFT</div>
+        </div>
+        <div id="fps-badge" class="fps-badge">60 FPS</div>
+      </div>
+
+      <!-- Crosshair (subtle on-foot reticle) -->
+      <div id="reticle" class="reticle hidden"></div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-base" class="joystick-base">
+          <div id="joystick-thumb" class="joystick-thumb"></div>
+        </div>
+      </div>
+
+      <div id="touch-actions" class="touch-actions">
+        <!-- On-foot controls -->
+        <div id="touch-foot" class="action-group">
+          <button data-touch="sprint" class="t-btn t-small" type="button">RUN</button>
+          <button data-touch="jump" class="t-btn t-med" type="button">JUMP</button>
+          <button data-touch="fire" class="t-btn t-med t-fire" type="button">FIRE</button>
+          <button data-touch="enter" class="t-btn t-accent" type="button">CAR</button>
+        </div>
+        <!-- Driving controls -->
+        <div id="touch-drive" class="action-group hidden">
+          <button data-touch="drift" class="t-btn t-small" type="button">DRIFT</button>
+          <button data-touch="brake" class="t-btn t-med t-brake" type="button">BRK</button>
+          <button data-touch="gas" class="t-btn t-large t-gas" type="button">GAS</button>
+          <button data-touch="enter" class="t-btn t-accent" type="button">EXIT</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

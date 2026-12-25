@@ -1,0 +1,18 @@
+{
+  "name": "thane-city-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Stylized 3D open-world action-driving game set in Thane City, Maharashtra",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
