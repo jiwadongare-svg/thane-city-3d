@@ -149,4 +149,50 @@ export class SoundEngine {
       osc.stop(t0 + 0.26);
     });
   }
+
+  playGunshot(weaponId = 'pistol') {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = weaponId === 'shotgun' ? 0.16 : weaponId === 'smg' ? 0.065 : 0.1;
+    // White-noise punch burst
+    const bufSize = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.8);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = weaponId === 'shotgun' ? 420 : weaponId === 'smg' ? 1200 : 820;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(weaponId === 'shotgun' ? 0.24 : 0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(g);
+    g.connect(this.ctx.destination);
+    noise.start(now);
+  }
+
+  playReload() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    [320, 480].forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = f;
+      const t = now + idx * 0.11;
+      g.gain.setValueAtTime(0.05, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.07);
+    });
+  }
 }

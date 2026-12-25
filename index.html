@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0f1722" />
-    <title>THANE CITY 3D — Brahmand to Ghodbunder</title>
+    <title>THANE CITY 3D — Open World</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -17,30 +17,43 @@
     <!-- Loading / Start Overlay -->
     <div id="start-overlay" class="overlay visible">
       <div class="start-card">
-        <div class="badge">PHASE 1 · PLAYABLE BUILD</div>
+        <div class="badge">PHASE 2 · FULL THANE CITY</div>
         <h1 class="game-title">THANE <span>CITY</span> 3D</h1>
-        <p class="subtitle">Brahmand Chowk &nbsp;·&nbsp; Safe House &nbsp;·&nbsp; Ghodbunder Road Flyover</p>
+        <p class="subtitle">Brahmand &nbsp;·&nbsp; Ghodbunder Flyover &nbsp;·&nbsp; Hiranandani &nbsp;·&nbsp; Upvan Lake &nbsp;·&nbsp; Talao Pali</p>
         <div class="controls-grid">
           <div class="ctrl-item"><kbd>WASD</kbd><span>Move / Drive</span></div>
           <div class="ctrl-item"><kbd>Mouse</kbd><span>Look / Orbit</span></div>
-          <div class="ctrl-item"><kbd>Shift</kbd><span>Sprint</span></div>
-          <div class="ctrl-item"><kbd>Space</kbd><span>Jump / Drift</span></div>
           <div class="ctrl-item"><kbd>E</kbd><span>Enter / Exit Car</span></div>
-          <div class="ctrl-item"><kbd>T</kbd><span>Cycle Time</span></div>
+          <div class="ctrl-item"><kbd>M</kbd><span>Map & Waypoint</span></div>
+          <div class="ctrl-item"><kbd>1-3 / R</kbd><span>Weapons / Reload</span></div>
+          <div class="ctrl-item"><kbd>T</kbd><span>Day / Dusk / Night</span></div>
         </div>
         <button id="play-btn" class="primary-btn" type="button">PLAY IN THANE</button>
-        <div class="touch-note">Touch controls auto-activate on mobile or via the HUD toggle.</div>
+        <div class="touch-note">Tap the minimap anytime to open the full map & set waypoints.</div>
+      </div>
+    </div>
+
+    <!-- Letterboxed Storyline Cutscene UI -->
+    <div id="cutscene-ui" class="cutscene-ui hidden">
+      <div class="cine-bar cine-top"></div>
+      <div class="cine-bar cine-bottom">
+        <div class="cine-dialogue">
+          <div id="cine-speaker" class="cine-speaker">THANE CITY 3D</div>
+          <div id="cine-line" class="cine-line"></div>
+        </div>
+        <button id="cine-skip" class="cine-skip" type="button">SKIP ▸</button>
       </div>
     </div>
 
     <!-- In-Game HUD -->
     <div id="hud" class="hud hidden" aria-live="polite">
-      <!-- Top-Left: Minimap & District -->
+      <!-- Top-Left: Clickable Circular Minimap & District -->
       <div class="hud-top-left">
-        <div class="minimap-shell">
+        <button id="minimap-btn" class="minimap-shell" type="button" title="Open Full Map & Set Waypoint (M)">
           <canvas id="minimap-canvas" width="160" height="160"></canvas>
           <span class="minimap-north">N</span>
-        </div>
+          <span class="minimap-hint">MAP</span>
+        </button>
         <div class="district-chip">
           <span id="district-label">BRAHMAND</span>
           <span id="waypoint-dist" class="waypoint-dist"></span>
@@ -53,12 +66,16 @@
         <span id="toast-title" class="toast-title">BRAHMAND</span>
       </div>
 
-      <!-- Top-Right: Status Bars, Cash, Weapon, Quick Actions -->
+      <!-- Top-Right: Status Bars, Cash, Wanted, Weapon, Quick Actions -->
       <div class="hud-top-right">
         <div class="status-cluster">
           <div class="cash-row">
             <span class="cash-value" id="cash-value">₹ 1,500</span>
             <span class="clock-pill" id="clock-value">08:30</span>
+          </div>
+          <div id="wanted-row" class="wanted-row hidden">
+            <span class="wanted-label">WANTED</span>
+            <span id="wanted-stars" class="wanted-stars">★</span>
           </div>
           <div class="bar-row" title="Health">
             <span class="bar-label">HP</span>
@@ -68,14 +85,15 @@
             <span class="bar-label">AR</span>
             <div class="bar-track"><div id="armor-bar" class="bar-fill ar" style="width: 65%"></div></div>
           </div>
-          <div class="weapon-chip">
+          <button id="weapon-btn" class="weapon-chip" type="button" title="Switch Weapon (1 / 2 / 3)">
             <span class="weapon-name" id="weapon-name">PISTOL</span>
             <span class="weapon-ammo" id="weapon-ammo">12 / 48</span>
-          </div>
+          </button>
         </div>
         <div class="utility-btns">
           <button id="btn-time" class="icon-btn" type="button" title="Cycle Day / Evening / Night (T)">☀</button>
-          <button id="btn-audio" class="icon-btn" type="button" title="Mute / Unmute Audio (M)">🔊</button>
+          <button id="btn-audio" class="icon-btn" type="button" title="Mute / Unmute Audio (K)">🔊</button>
+          <button id="btn-garage" class="icon-btn" type="button" title="Garage & Upgrades (G)">🔧</button>
           <button id="btn-touch-toggle" class="icon-btn" type="button" title="Toggle Mobile Touch Controls">📱</button>
         </div>
       </div>
@@ -85,10 +103,10 @@
         <div class="mission-card">
           <div class="mission-header">
             <span class="mission-dot"></span>
-            <span id="mission-title">PHASE 1 · FREE ROAM</span>
+            <span id="mission-title">1. THE BRAHMAND DELIVERY</span>
           </div>
           <div id="mission-objective" class="mission-objective">
-            Enter your Sports Coupe at the Brahmand Garage (E) and drive onto the Ghodbunder Road Flyover.
+            Enter your Thane GT at Brahmand Garage (E) and drive toward Thane Station Market.
           </div>
         </div>
       </div>
@@ -111,24 +129,72 @@
         <div id="fps-badge" class="fps-badge">60 FPS</div>
       </div>
 
-      <!-- Crosshair (subtle on-foot reticle) -->
+      <!-- Subtle Crosshair -->
       <div id="reticle" class="reticle hidden"></div>
     </div>
 
-    <!-- Mobile Touch Controls -->
+    <!-- Expandable Full-Screen Interactive Thane Map Modal -->
+    <div id="fullmap-modal" class="modal-backdrop hidden">
+      <div class="modal-card map-card">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">GPS NAVIGATION</div>
+            <h2 class="modal-title">Thane City Map</h2>
+          </div>
+          <div class="map-actions">
+            <button id="btn-clear-wp" class="sec-btn" type="button">Clear Pin</button>
+            <button id="btn-close-map" class="sec-btn accent" type="button">Close</button>
+          </div>
+        </div>
+        <div class="map-wrap">
+          <canvas id="fullmap-canvas" width="640" height="480"></canvas>
+        </div>
+        <div class="map-legend">
+          <span><i class="dot player"></i>You</span>
+          <span><i class="dot mission"></i>Mission</span>
+          <span><i class="dot custom"></i>Custom Pin (Click Map)</span>
+          <span><i class="dot car"></i>Vehicles</span>
+          <span><i class="dot home"></i>Safe House</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Brahmand Safe House Garage / Upgrades Modal -->
+    <div id="garage-modal" class="modal-backdrop hidden">
+      <div class="modal-card garage-card">
+        <div class="modal-header">
+          <div>
+            <div class="modal-kicker">BRAHMAND SAFE HOUSE</div>
+            <h2 class="modal-title">Garage & Gear</h2>
+          </div>
+          <button id="btn-close-garage" class="sec-btn accent" type="button">Close</button>
+        </div>
+        <div id="garage-cash" class="garage-cash">Balance: ₹ 1,500</div>
+        <div id="garage-list" class="garage-list"></div>
+      </div>
+    </div>
+
+    <!-- Upgraded Smooth Multi-Touch Mobile Controls -->
     <div id="touch-controls" class="touch-controls hidden">
       <div id="joystick-zone" class="joystick-zone">
         <div id="joystick-base" class="joystick-base">
+          <div id="joystick-ring" class="joystick-ring"></div>
           <div id="joystick-thumb" class="joystick-thumb"></div>
         </div>
       </div>
 
       <div id="touch-actions" class="touch-actions">
+        <!-- Quick compact utility strip -->
+        <div class="touch-mini-row">
+          <button data-touch="map" class="t-btn t-pill" type="button">MAP</button>
+          <button data-touch="wpn" class="t-btn t-pill" type="button">WPN</button>
+          <button data-touch="reload" class="t-btn t-pill" type="button">RLD</button>
+        </div>
         <!-- On-foot controls -->
         <div id="touch-foot" class="action-group">
           <button data-touch="sprint" class="t-btn t-small" type="button">RUN</button>
           <button data-touch="jump" class="t-btn t-med" type="button">JUMP</button>
-          <button data-touch="fire" class="t-btn t-med t-fire" type="button">FIRE</button>
+          <button data-touch="fire" class="t-btn t-large t-fire" type="button">FIRE</button>
           <button data-touch="enter" class="t-btn t-accent" type="button">CAR</button>
         </div>
         <!-- Driving controls -->

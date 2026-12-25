@@ -28,6 +28,17 @@ export class Player {
     this.maxArmor = 100;
     this.cash = 1500;
 
+    // Weapons arsenal (Pistol / SMG / Shotgun)
+    this.weapons = [
+      { id: 'pistol', name: 'PISTOL', mag: 12, maxMag: 12, reserve: 48, fireRate: 0.28, reloadTime: 1.0 },
+      { id: 'smg', name: 'SMG', mag: 30, maxMag: 30, reserve: 120, fireRate: 0.095, reloadTime: 1.35 },
+      { id: 'shotgun', name: 'SHOTGUN', mag: 6, maxMag: 6, reserve: 24, fireRate: 0.62, reloadTime: 1.6 },
+    ];
+    this.activeWeaponIdx = 0;
+    this.fireCooldown = 0;
+    this.reloadTimer = 0;
+    this.muzzleFlashTimer = 0;
+
     this.walkCycle = 0;
     this.stepTimer = 0;
     this.isMoving = false;
@@ -38,6 +49,35 @@ export class Player {
     this._buildCharacterMesh();
     this.syncMesh();
     scene.add(this.group);
+  }
+
+  getActiveWeapon() {
+    return this.weapons[this.activeWeaponIdx];
+  }
+
+  switchWeapon(idxOrStep) {
+    if (typeof idxOrStep === 'number' && idxOrStep >= 0 && idxOrStep < this.weapons.length) {
+      this.activeWeaponIdx = idxOrStep;
+    } else {
+      this.activeWeaponIdx = (this.activeWeaponIdx + 1) % this.weapons.length;
+    }
+    this.reloadTimer = 0;
+    return this.getActiveWeapon();
+  }
+
+  startReload() {
+    const w = this.getActiveWeapon();
+    if (this.reloadTimer > 0 || w.mag >= w.maxMag || w.reserve <= 0) return false;
+    this.reloadTimer = w.reloadTime;
+    return true;
+  }
+
+  refillAmmoAndArmor() {
+    this.health = this.maxHealth;
+    this.armor = this.maxArmor;
+    this.weapons[0].reserve = 72;
+    this.weapons[1].reserve = 180;
+    this.weapons[2].reserve = 36;
   }
 
   _buildCharacterMesh() {
@@ -101,12 +141,22 @@ export class Player {
     const handR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), skinMat);
     handR.position.y = -0.5;
     this.armR.add(handR);
-    // Compact holstered/held pistol prop ready for Phase 2 combat
-    const pistol = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.24), gunMat);
-    pistol.position.set(0, -0.52, -0.1);
+    const pistol = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.28), gunMat);
+    pistol.position.set(0, -0.52, -0.14);
     pistol.visible = false;
     this.pistolProp = pistol;
     this.armR.add(pistol);
+
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffe680,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+    });
+    this.muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), flashMat);
+    this.muzzleFlash.position.set(0, -0.52, -0.34);
+    this.muzzleFlash.visible = false;
+    this.armR.add(this.muzzleFlash);
     this.bodyPivot.add(this.armR);
 
     // Legs with hip pivots
@@ -297,12 +347,48 @@ export class Player {
       this.bodyPivot.position.y = 0.92 + Math.sin(performance.now() * 0.003) * 0.015;
     }
 
-    // Show quick firing pose feedback when fire button pressed (full shooting in Phase 2)
+    // Weapon cooldown, reload & firing
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+      this.muzzleFlash.visible = this.muzzleFlashTimer > 0;
+    }
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        const w = this.getActiveWeapon();
+        const need = w.maxMag - w.mag;
+        const take = Math.min(need, w.reserve);
+        w.mag += take;
+        w.reserve -= take;
+      }
+    }
+
     if (input.fire) {
       this.pistolProp.visible = true;
       this.armR.rotation.x = -1.45;
+      // Aim character smoothly toward camera yaw while firing
+      let ad = cameraYaw - this.yaw;
+      while (ad > Math.PI) ad -= Math.PI * 2;
+      while (ad < -Math.PI) ad += Math.PI * 2;
+      this.yaw += ad * (1 - Math.exp(-16 * dt));
+
+      const w = this.getActiveWeapon();
+      if (this.reloadTimer <= 0 && this.fireCooldown <= 0) {
+        if (w.mag > 0) {
+          w.mag -= 1;
+          this.fireCooldown = w.fireRate;
+          this.muzzleFlashTimer = 0.055;
+          this.muzzleFlash.visible = true;
+          this.muzzleFlash.scale.setScalar(w.id === 'shotgun' ? 1.7 : w.id === 'smg' ? 0.95 : 1.15);
+          if (input.onFire) input.onFire(w.id, this.x, this.z);
+        } else if (w.reserve > 0) {
+          this.startReload();
+          if (input.onReload) input.onReload();
+        }
+      }
     } else {
-      this.pistolProp.visible = false;
+      this.pistolProp.visible = this.reloadTimer > 0;
     }
 
     if (this.mixer) this.mixer.update(dt);

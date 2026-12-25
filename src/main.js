@@ -5,12 +5,12 @@ import { Vehicle, VEHICLE_SPECS } from './vehicles.js';
 import { Player } from './player.js';
 import { CameraRig } from './camera.js';
 import { SoundEngine } from './audio.js';
-import { MissionManager } from './missions.js';
+import { MissionManager, INTRO_CUTSCENE } from './missions.js';
 import { WorldLifeManager } from './npc.js';
 import { UIManager } from './ui.js';
 
 const FIXED_DT = 1 / 60;
-const ENTER_VEHICLE_DIST = 4.6;
+const ENTER_VEHICLE_DIST = 4.9;
 
 class ThaneCityGame {
   constructor() {
@@ -24,7 +24,7 @@ class ThaneCityGame {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 650);
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 760);
 
     // Core systems
     this.assets = new AssetManager(this.renderer);
@@ -34,12 +34,25 @@ class ThaneCityGame {
     this.worldLife = new WorldLifeManager(this.scene, this.world);
     this.cameraRig = new CameraRig(this.camera);
 
-    // Player & Starter Sports Coupe at Brahmand Safe House
+    // Player & 6 Distinct Vehicles parked across Thane City!
     this.player = new Player(this.scene, 4.5, 30, -0.35);
     this.vehicles = [];
-    const starterCoupe = new Vehicle(VEHICLE_SPECS.coupe, 12, 24, 0, this.scene);
-    starterCoupe.attachEffectsTo(this.scene);
-    this.vehicles.push(starterCoupe);
+    this.ownedVehicleIds = new Set(['coupe']);
+
+    const spawnList = [
+      [VEHICLE_SPECS.coupe, 12, 24, 0, false],             // Brahmand Safe House Garage
+      [VEHICLE_SPECS.auto, -16, 12, Math.PI / 2, false],    // Brahmand Chowk Auto-Rickshaw
+      [VEHICLE_SPECS.hatchback, 16, -24, 0, false],         // Brahmand Main Ave Hatchback
+      [VEHICLE_SPECS.suv, -148, -132, Math.PI / 2, false],  // Upvan Lakefront SUV
+      [VEHICLE_SPECS.roadster, 158, -148, 0, false],        // Hiranandani Estate Supercar
+      [VEHICLE_SPECS.police, -48, -86, -Math.PI / 2, true], // Ghodbunder Police Interceptor (AI chase ready)
+    ];
+    for (const [spec, vx, vz, vyaw, isPoliceAI] of spawnList) {
+      const v = new Vehicle(spec, vx, vz, vyaw, this.scene);
+      v.attachEffectsTo(this.scene);
+      v.isPoliceAI = isPoliceAI;
+      this.vehicles.push(v);
+    }
 
     this.cameraRig.snapTo(this.player.x, this.player.y, this.player.z, -0.38);
 
@@ -48,9 +61,9 @@ class ThaneCityGame {
     this.keys = new Set();
     this.jumpBuffer = false;
     this.enterRequested = false;
+    this.mouseFire = false;
     this.mouseDrag = { active: false, pointerId: null, lastX: 0, lastY: 0 };
     this.contextLost = false;
-
     this.fpsSmoothed = 60;
     this.accumulator = 0;
 
@@ -65,12 +78,18 @@ class ThaneCityGame {
         if (act === 'enter') this.enterRequested = true;
         if (act === 'jump') this.jumpBuffer = true;
       },
+      onSwitchWeapon: () => this._switchWeapon(),
+      onReload: () => this._reloadWeapon(),
+      onSetWaypoint: (x, z) => this.mission.setCustomWaypoint(x, z),
+      onClearWaypoint: () => this.mission.clearCustomWaypoint(),
+      onSkipCutscene: () => this.mission.skipCutscene(),
+      onBuyItem: (item) => this._buyItem(item),
     });
 
     this._bindEvents();
     this._startLoop();
 
-    // Expose verification & debug handle
+    // Verification handle
     Object.assign(window, {
       renderer: this.renderer,
       scene: this.scene,
@@ -81,18 +100,26 @@ class ThaneCityGame {
         vehicles: this.vehicles,
         cameraRig: this.cameraRig,
         mission: this.mission,
+        worldLife: this.worldLife,
+        ui: this.ui,
         getState: () => ({
           started: this.started,
+          inCutscene: !!this.mission.cutscene,
           inVehicle: !!this.player.inVehicle,
           vehicleName: this.player.inVehicle?.name ?? null,
+          vehicleCount: this.vehicles.length,
           x: Number(this.player.x.toFixed(2)),
           y: Number(this.player.y.toFixed(2)),
           z: Number(this.player.z.toFixed(2)),
-          yaw: Number(this.player.yaw.toFixed(3)),
           speedKPH: this.player.inVehicle ? this.player.inVehicle.getSpeedKPH() : 0,
           cash: this.player.cash,
+          wanted: this.worldLife.wantedLevel,
+          weapon: this.player.getActiveWeapon().name,
           district: this.world.getDistrictAt(this.player.x, this.player.z, this.player.y),
-          waypointIdx: this.mission.currentIdx,
+          missionIdx: this.mission.missionIdx,
+          customWaypoint: this.mission.customWaypoint,
+          mapOpen: this.ui.mapOpen,
+          garageOpen: this.ui.garageOpen,
           time: this.world.getFormattedTime(),
           frame: this.renderer.info.render.frame,
           calls: this.renderer.info.render.calls,
@@ -107,7 +134,7 @@ class ThaneCityGame {
     this.started = true;
     this.audio.unlock();
     this.ui.hideStartOverlay();
-    this.ui.showDistrictBanner('BRAHMAND');
+    this.mission.startCutscene(INTRO_CUTSCENE);
   }
 
   _cycleTime() {
@@ -120,6 +147,46 @@ class ThaneCityGame {
     this.audio.unlock();
     const muted = this.audio.toggleMute();
     this.ui.setMuteIcon(muted);
+  }
+
+  _switchWeapon(idx = null) {
+    this.audio.unlock();
+    const w = this.player.switchWeapon(idx);
+    this.ui.showDistrictBanner(w.name);
+  }
+
+  _reloadWeapon() {
+    this.audio.unlock();
+    if (this.player.startReload()) {
+      this.audio.playReload();
+    }
+  }
+
+  _buyItem(item) {
+    this.audio.unlock();
+    if (item.type === 'gear') {
+      if (this.player.cash >= item.price) {
+        this.player.cash -= item.price;
+        this.player.refillAmmoAndArmor();
+        this.audio.playWaypointChime();
+        this.ui.showDistrictBanner('ARMOR & AMMO REFILLED');
+      }
+      return;
+    }
+    if (item.type === 'vehicle') {
+      const spec = VEHICLE_SPECS[item.specId];
+      if (!spec) return;
+      if (!this.ownedVehicleIds.has(spec.id)) {
+        if (this.player.cash < item.price) return;
+        this.player.cash -= item.price;
+        this.ownedVehicleIds.add(spec.id);
+      }
+      const v = new Vehicle(spec, 12, 24, 0, this.scene);
+      v.attachEffectsTo(this.scene);
+      this.vehicles.push(v);
+      this.audio.playWaypointChime();
+      this.ui.showDistrictBanner(`${spec.name.toUpperCase()} DELIVERED`);
+    }
   }
 
   _bindEvents() {
@@ -138,11 +205,26 @@ class ThaneCityGame {
         this.startGame();
         return;
       }
+      if (this.mission.cutscene && (code === 'Space' || code === 'Escape' || code === 'Enter')) {
+        this.mission.skipCutscene();
+        return;
+      }
       if (!this.keys.has(code)) {
         if (code === 'Space' && !this.player.inVehicle) this.jumpBuffer = true;
         if (code === 'KeyE') this.enterRequested = true;
         if (code === 'KeyT') this._cycleTime();
-        if (code === 'KeyM') this._toggleMute();
+        if (code === 'KeyK') this._toggleMute();
+        if (code === 'KeyM') this.ui.toggleMap();
+        if (code === 'KeyG') this.ui.toggleGarage();
+        if (code === 'KeyR') this._reloadWeapon();
+        if (code === 'KeyF') this.mouseFire = true;
+        if (code === 'Digit1') this._switchWeapon(0);
+        if (code === 'Digit2') this._switchWeapon(1);
+        if (code === 'Digit3') this._switchWeapon(2);
+        if (code === 'Escape') {
+          this.ui.toggleMap(false);
+          this.ui.toggleGarage(false);
+        }
       }
       this.keys.add(code);
       this.audio.unlock();
@@ -150,15 +232,16 @@ class ThaneCityGame {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyF') this.mouseFire = false;
     });
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.mouseFire = false;
     });
 
-    // Camera look: drag on canvas (mouse or right-side touch)
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!this.started) return;
+      if (!this.started || this.ui.mapOpen || this.ui.garageOpen) return;
       this.audio.unlock();
       this.mouseDrag.active = true;
       this.mouseDrag.pointerId = e.pointerId;
@@ -188,7 +271,6 @@ class ThaneCityGame {
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
 
-    // WebGL context loss resilience
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.contextLost = true;
@@ -219,11 +301,11 @@ class ThaneCityGame {
     const keyFwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const keyRight = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
 
-    const moveForward = Math.abs(joy.y) > 0.08 ? joy.y : keyFwd;
-    const moveRight = Math.abs(joy.x) > 0.08 ? joy.x : keyRight;
+    const moveForward = Math.abs(joy.y) > 0.06 ? joy.y : keyFwd;
+    const moveRight = Math.abs(joy.x) > 0.06 ? joy.x : keyRight;
 
     const throttle = ts.gas ? 1 : ts.brake ? -1 : moveForward;
-    const steer = -moveRight; // right-handed yaw: +1 = left, -1 = right
+    const steer = -moveRight;
 
     return {
       moveForward,
@@ -233,34 +315,41 @@ class ThaneCityGame {
       sprint: k.has('ShiftLeft') || k.has('ShiftRight') || ts.sprint,
       jumpPressed: this.jumpBuffer,
       handbrake: k.has('Space') || ts.drift,
-      fire: ts.fire,
+      fire: ts.fire || this.mouseFire,
+      onFire: (weaponId, sx, sz) => {
+        this.audio.playGunshot(weaponId);
+        this.cameraRig.addTrauma(weaponId === 'shotgun' ? 0.35 : 0.12);
+        this.worldLife.notifyShotFired(sx, sz);
+      },
+      onReload: () => this.audio.playReload(),
     };
   }
 
   _stepSimulation(dt) {
+    const paused = !this.started || !!this.mission.cutscene || this.ui.mapOpen || this.ui.garageOpen;
     const nearVehicle = this.player.inVehicle ? null : this._findNearestVehicle();
 
-    if (this.started && this.enterRequested) {
+    if (!paused && this.enterRequested) {
       this.enterRequested = false;
       if (this.player.inVehicle) {
         this.player.exitVehicle(this.world);
         this.audio.playCarDoor(false);
       } else if (nearVehicle) {
         this.player.enterVehicle(nearVehicle);
-        this.cameraRig.manualLookTimer = 0; // smoothly align behind car
+        this.cameraRig.manualLookTimer = 0;
         this.audio.playCarDoor(true);
       }
     }
 
-    const input = this.started
+    const input = !paused
       ? this._readInputs()
       : { moveForward: 0, moveRight: 0, throttle: 0, steer: 0, sprint: false, jumpPressed: false, handbrake: true, fire: false };
     this.jumpBuffer = false;
 
-    // Update vehicles
     let carHit = false;
     let carDrift = false;
     for (const v of this.vehicles) {
+      if (v.isPoliceAI && !v.occupied && this.worldLife.wantedLevel > 0) continue;
       const res = v.update(dt, input, this.world, this.world.nightFactor);
       if (v === this.player.inVehicle) {
         carHit = res.collided;
@@ -273,26 +362,29 @@ class ThaneCityGame {
       this.audio.playBump(Math.min(1, this.player.inVehicle.getSpeedKPH() / 90));
     }
 
-    // Update player
-    this.player.update(dt, input, this.cameraRig.yaw, this.world, this.vehicles, (sprint) =>
-      this.audio.playFootstep(sprint)
-    );
+    if (!paused) {
+      this.player.update(dt, input, this.cameraRig.yaw, this.world, this.vehicles, (sprint) =>
+        this.audio.playFootstep(sprint)
+      );
+    }
 
-    // Mission waypoint check
     if (this.started) {
-      this.mission.update(dt, this.player, (reward, completedLoop) => {
+      this.mission.update(dt, this.player, (ev) => {
         this.audio.playWaypointChime();
-        this.ui.showDistrictBanner(completedLoop ? `ROUTE COMPLETE +₹${reward}` : `CHECKPOINT +₹${reward}`);
+        if (ev.type === 'mission_complete') {
+          this.ui.showDistrictBanner(`MISSION CLEAR +₹${ev.reward.toLocaleString('en-IN')}`);
+        } else {
+          this.ui.showDistrictBanner('CHECKPOINT REACHED');
+        }
       });
     }
 
     this.worldLife.update(dt, this.player, this.vehicles);
 
-    // Engine audio
-    if (this.player.inVehicle) {
+    if (this.player.inVehicle && !paused) {
       const v = this.player.inVehicle;
       const speedNorm = Math.min(1, Math.abs(v.speed) / v.spec.maxSpeed);
-      this.audio.updateEngine(this.started, speedNorm, carDrift);
+      this.audio.updateEngine(true, speedNorm, carDrift);
     } else {
       this.audio.updateEngine(false, 0, false);
     }
@@ -306,13 +398,11 @@ class ThaneCityGame {
       this.timer.update();
       const dt = Math.min(Math.max(this.timer.getDelta(), 0), 0.1);
       if (dt > 0.0005) {
-        const instFps = 1 / dt;
-        this.fpsSmoothed = THREE.MathUtils.lerp(this.fpsSmoothed, instFps, 0.08);
+        this.fpsSmoothed = THREE.MathUtils.lerp(this.fpsSmoothed, 1 / dt, 0.08);
       }
 
       if (this.contextLost) return;
 
-      // Fixed-step accumulator for consistent driving & jumping physics
       this.accumulator += dt;
       let steps = 0;
       while (this.accumulator >= FIXED_DT && steps < 4) {
@@ -321,17 +411,25 @@ class ThaneCityGame {
         steps++;
       }
 
-      // World lighting & fitted shadow camera follow
-      this.world.update(dt, this.player.x, this.player.z);
+      this.world.update(dt, this.player.x, this.player.z, this.camera);
 
-      // Camera rig follows either car or player smoothly
-      if (this.started) {
+      // Camera: Cutscene sweep OR active gameplay rig OR scenic title pan
+      if (this.mission.cutscene) {
+        const c = this.mission.cutscene;
+        const p = Math.min(1, c.elapsed / c.duration);
+        const ease = p * p * (3 - 2 * p);
+        this.camera.position.set(
+          THREE.MathUtils.lerp(c.camStart[0], c.camEnd[0], ease),
+          THREE.MathUtils.lerp(c.camStart[1], c.camEnd[1], ease),
+          THREE.MathUtils.lerp(c.camStart[2], c.camEnd[2], ease)
+        );
+        this.camera.lookAt(c.lookAt[0], c.lookAt[1], c.lookAt[2]);
+      } else if (this.started) {
         const target = this.player.inVehicle ?? this.player;
         this.cameraRig.update(dt, target, this.world, !!this.player.inVehicle);
       } else {
-        // Gentle scenic title orbit showcasing Brahmand Chowk, Safe House & Thane GT
         const t = performance.now() * 0.00018;
-        this.camera.position.set(8 + Math.sin(t) * 18, 10.5, 42 + Math.cos(t) * 10);
+        this.camera.position.set(8 + Math.sin(t) * 20, 11.5, 44 + Math.cos(t) * 10);
         this.camera.lookAt(5, 2.2, 8);
       }
 
@@ -342,6 +440,8 @@ class ThaneCityGame {
           world: this.world,
           vehicles: this.vehicles,
           mission: this.mission,
+          worldLife: this.worldLife,
+          ownedVehicleIds: this.ownedVehicleIds,
           fps: this.fpsSmoothed,
           nearVehicle,
         });

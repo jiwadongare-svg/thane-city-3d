@@ -1,23 +1,23 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makeCanvasTexture } from './assets.js';
+import { AtmosphereSystem } from './atmosphere.js';
 
 /**
- * Thane City 3D World Builder — Phase 1:
- *   • Brahmand (Starting Hub): Chowk roundabout + monument, residential towers,
- *     local shopfronts, narrow lanes, footpaths, Safe House & glowing Garage bay.
- *   • Ghodbunder Road: 6-lane divided highway with overhead gantries and a full
- *     drivable elevated flyover with smooth on/off ramps.
- *   • Interconnected road graph, height-aware AABB colliders, streetlights, trees,
- *     distant Yeoor Hills + Hiranandani glass skyline silhouettes.
- *   • Dynamic Day / Afternoon / Evening / Night lighting cycle with fitted sun shadow frustum.
+ * Thane City 3D World Builder — Phase 2 (All 5 Interconnected Districts):
+ *   • Brahmand (Starting Hub): Chowk roundabout + clock monument, Safe House & Garage.
+ *   • Ghodbunder Road: 6-lane divided highway with overhead gantries & drivable flyover.
+ *   • Hiranandani Estate: Glass high-rise towers, clean boulevards, landscaped park & fountain.
+ *   • Upvan Lake & Yeoor Hills Edge: Rippling GLSL water lake, wooden jetty & mountain backdrop.
+ *   • Thane Station & Talao Pali: Rippling city lake, station canopy & bustling market stalls.
+ *   • Atmosphere: Sky dome gradient, glowing sun disc, drifting clouds, God Rays & dynamic cycle.
  */
 
 export const WORLD_BOUNDS = {
-  minX: -205,
-  maxX: 205,
-  minZ: -175,
-  maxZ: 105,
+  minX: -242,
+  maxX: 242,
+  minZ: -228,
+  maxZ: 122,
 };
 
 export const FLYOVER = {
@@ -46,11 +46,13 @@ const TIME_PRESETS = [
   {
     name: 'Morning',
     hour: 8.5,
-    sky: 0x89c2f0,
-    fog: 0xaad2f2,
+    topSky: 0x357ad1,
+    sky: 0xb7dcfa,
+    cloud: 0xffffff,
+    fog: 0xb6daf7,
     sunColor: 0xfff3d6,
-    sunIntensity: 3.1,
-    sunPos: [70, 88, 55],
+    sunIntensity: 3.15,
+    sunPos: [78, 66, 62],
     hemiSky: 0xc2e2ff,
     hemiGround: 0x5c5345,
     hemiIntensity: 1.05,
@@ -61,22 +63,26 @@ const TIME_PRESETS = [
   {
     name: 'Golden Hour',
     hour: 17.5,
-    sky: 0xf49d64,
+    topSky: 0x4b5c99,
+    sky: 0xf4a064,
+    cloud: 0xffd5b0,
     fog: 0xe6a17a,
     sunColor: 0xffb36b,
-    sunIntensity: 2.8,
-    sunPos: [-95, 32, 48],
+    sunIntensity: 2.95,
+    sunPos: [-98, 28, 42],
     hemiSky: 0xffcfa3,
     hemiGround: 0x453038,
     hemiIntensity: 0.9,
     envIntensity: 0.45,
-    exposure: 1.0,
-    nightFactor: 0.55,
+    exposure: 1.02,
+    nightFactor: 0.52,
   },
   {
     name: 'Evening Dusk',
     hour: 19.25,
-    sky: 0x263254,
+    topSky: 0x161f3d,
+    sky: 0x36446e,
+    cloud: 0x626b91,
     fog: 0x222c4a,
     sunColor: 0x9ab3ff,
     sunIntensity: 1.15,
@@ -91,7 +97,9 @@ const TIME_PRESETS = [
   {
     name: 'Thane Night',
     hour: 22.0,
-    sky: 0x0c1324,
+    topSky: 0x050914,
+    sky: 0x0d172c,
+    cloud: 0x26324d,
     fog: 0x0f182c,
     sunColor: 0x8fa8e6,
     sunIntensity: 0.78,
@@ -110,20 +118,30 @@ export class ThaneWorld {
     this.scene = scene;
     this.renderer = renderer;
     this.colliders = []; // { minX, maxX, minZ, maxZ, minY, maxY, tag }
-    this.roads = []; // minimap / future traffic metadata
-    this.nightMaterials = []; // materials whose emissiveIntensity scales at night
+    this.roads = []; // minimap / traffic metadata
+    this.lakes = []; // minimap lake rectangles
+    this.districtLabels = [
+      { name: 'BRAHMAND', x: 0, z: 22 },
+      { name: 'GHODBUNDER RD', x: -12, z: -100 },
+      { name: 'HIRANANDANI', x: 162, z: -175 },
+      { name: 'UPVAN LAKE', x: -170, z: -176 },
+      { name: 'TALAO PALI', x: 186, z: 32 },
+      { name: 'THANE STN', x: 186, z: -42 },
+    ];
+    this.nightMaterials = [];
     this.streetLampBulbs = [];
     this.windowMaterials = [];
     this.garageSpotLights = [];
 
     // Lighting state (auto day/evening progression)
-    this.timeHours = 8.5; // start crisp sunlit morning
+    this.timeHours = 8.5; // crisp sunlit morning with visible sun, clouds & gentle god rays
     this.autoCycle = true;
-    this.cycleSpeed = 0.04; // hours per real second (~10 min full day)
+    this.cycleSpeed = 0.032; // hours per real second (~12.5 min full day)
     this.nightFactor = 0;
 
     this._setupEnvironment();
     this._setupLights();
+    this.atmosphere = new AtmosphereSystem(scene);
     this._createTextures();
     this._buildTerrainAndRoads();
     this._buildGhodbunderFlyover();
@@ -132,7 +150,7 @@ export class ThaneWorld {
     this._buildBrahmandTowers();
     this._buildStreetFurnitureAndSigns();
     this._buildTreesAndHills();
-    this._buildHiranandaniHorizon();
+    this._buildPhase2Districts();
     this._applyLighting(this.timeHours);
   }
 
@@ -1291,7 +1309,7 @@ export class ThaneWorld {
       [-185, -225, 115, 58, 72],
       [-95, -245, 128, 74, 85],
       [15, -255, 145, 62, 76],
-      [145, -245, 130, 52, 72],
+      [145, -295, 130, 52, 72],
       [-265, -135, 95, 55, 115],
       [-265, 10, 90, 46, 110],
     ];
@@ -1304,27 +1322,215 @@ export class ThaneWorld {
     }
   }
 
-  _buildHiranandaniHorizon() {
-    // Distant skyline silhouette hinting at Hiranandani Estate & Thane city center (Phase 2!)
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x7aa0bf,
-      roughness: 0.35,
-      metalness: 0.45,
-      emissive: 0x1a304c,
-      emissiveIntensity: 0.15,
+  _buildPhase2Districts() {
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: this.asphaltTex,
+      roughness: 0.86,
+      metalness: 0.04,
     });
-    this.nightMaterials.push({ mat, day: 0.05, night: 0.55 });
-    const towers = [
-      [175, -165, 18, 78, 18],
-      [205, -155, 22, 96, 18],
-      [230, -175, 18, 68, 20],
-      [195, -195, 24, 110, 20],
-      [-185, -168, 20, 62, 18],
+    const paverMat = new THREE.MeshStandardMaterial({
+      map: this.paverTex,
+      roughness: 0.9,
+    });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.82 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.85 });
+
+    const addExtraRoad = (x, z, w, d, label) => {
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(w + 5.5, 0.14, d + 5.5), paverMat);
+      apron.position.set(x, -0.06, z);
+      apron.receiveShadow = true;
+      this.scene.add(apron);
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w, 0.065, d), roadMat);
+      r.position.set(x, 0, z);
+      r.receiveShadow = true;
+      this.scene.add(r);
+      this.roads.push({ x, z, w, d, label, isHighway: false });
+    };
+
+    // ------------------------------------------------------------------
+    // 1. UPVAN LAKE & YEOOR HILLS EDGE (NW)
+    // ------------------------------------------------------------------
+    addExtraRoad(-122, -162, 12, 92, 'Upvan Connector');
+    addExtraRoad(-172, -132, 112, 12, 'Upvan Lakefront Rd');
+
+    const upvanX = -172;
+    const upvanZ = -178;
+    const upvanW = 92;
+    const upvanD = 62;
+    this.atmosphere.createWaterSurface(upvanW, upvanD, upvanX, upvanZ, 0.26, 0x22a6b8, 0x0b435e);
+    this.lakes.push({ x: upvanX, z: upvanZ, w: upvanW, d: upvanD, name: 'Upvan Lake' });
+
+    // Lakeside stone promenade & collision rail so cars don't sink into the lake
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xe6dac7, roughness: 0.75 });
+    for (const [cx, cz, cw, cd] of [
+      [upvanX, upvanZ - upvanD / 2 - 1.2, upvanW + 4, 2.4],
+      [upvanX, upvanZ + upvanD / 2 + 1.2, upvanW + 4, 2.4],
+      [upvanX - upvanW / 2 - 1.2, upvanZ, 2.4, upvanD + 4],
+      [upvanX + upvanW / 2 + 1.2, upvanZ, 2.4, upvanD + 4],
+    ]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.6, cd), railMat);
+      curb.position.set(cx, 0.28, cz);
+      curb.castShadow = true;
+      curb.receiveShadow = true;
+      this.scene.add(curb);
+      this._addCollider(cx - cw / 2, cx + cw / 2, cz - cd / 2, cz + cd / 2, 0, 2.5, 'lake_curb');
+    }
+
+    // Wooden lakeside viewing jetty extending over Upvan Lake
+    const jetty = new THREE.Mesh(new THREE.BoxGeometry(10, 0.28, 16), woodMat);
+    jetty.position.set(upvanX + 10, 0.56, upvanZ + upvanD / 2 - 5);
+    jetty.castShadow = true;
+    jetty.receiveShadow = true;
+    this.scene.add(jetty);
+    for (const px of [-4.2, 4.2]) {
+      for (const pz of [-5, 3]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.8, 6), woodMat);
+        post.position.set(upvanX + 10 + px, 0.75, upvanZ + upvanD / 2 - 5 + pz);
+        this.scene.add(post);
+      }
+    }
+    // Scenic lakefront lamps
+    for (let lx = -212; lx <= -132; lx += 26) {
+      this._addStreetLamp(lx, -142, 0, 0);
+    }
+
+    // Extra lush Yeoor Hills peak backdrop directly behind Upvan Lake
+    const yeoorMat = new THREE.MeshStandardMaterial({ color: 0x265934, roughness: 0.95 });
+    for (const [hx, hz, r, h] of [
+      [-185, -248, 56, 72],
+      [-232, -210, 48, 58],
+      [-132, -252, 52, 66],
+    ]) {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), yeoorMat);
+      m.position.set(hx, h * 0.4, hz);
+      this.scene.add(m);
+    }
+
+    // ------------------------------------------------------------------
+    // 2. HIRANANDANI ESTATE (NE) — Modern Glass Towers & Central Park
+    // ------------------------------------------------------------------
+    addExtraRoad(158, -168, 14, 108, 'Hiranandani Boulevard');
+    addExtraRoad(168, -172, 118, 12, 'Hiranandani Plaza Rd');
+
+    const { mat: glassBlue } = this._createFacadePair('#4e7ca8', '#294866', 6, 14, true);
+    const { mat: glassSilver } = this._createFacadePair('#dbe4ee', '#7f93a8', 6, 14, true);
+    const crownGold = new THREE.MeshStandardMaterial({ color: 0xd4a44d, metalness: 0.6, roughness: 0.32 });
+
+    const hiraTowers = [
+      [130, -198, 22, 20, 62, glassBlue],
+      [188, -198, 24, 20, 74, glassSilver],
+      [216, -158, 20, 18, 56, glassBlue],
+      [216, -198, 20, 20, 68, glassSilver],
+      [130, -148, 18, 16, 48, glassSilver],
     ];
-    for (const [x, z, w, h, d] of towers) {
-      const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      t.position.set(x, h * 0.5, z);
-      this.scene.add(t);
+    for (const [x, z, w, d, h, m] of hiraTowers) {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      body.position.set(x, h * 0.5, z);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      this.scene.add(body);
+      const spire = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 1.8, d * 0.86), crownGold);
+      spire.position.set(x, h + 0.9, z);
+      this.scene.add(spire);
+      this._addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, 0, h + 3, 'hira_tower');
+    }
+
+    // Hiranandani Central Park & ornamental fountain
+    const parkGrass = new THREE.Mesh(
+      new THREE.BoxGeometry(30, 0.14, 22),
+      new THREE.MeshStandardMaterial({ map: this.grassTex, roughness: 0.94 })
+    );
+    parkGrass.position.set(188, 0.04, -148);
+    parkGrass.receiveShadow = true;
+    this.scene.add(parkGrass);
+    const fountainBasin = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.2, 0.65, 24), stoneMat);
+    fountainBasin.position.set(188, 0.36, -148);
+    fountainBasin.castShadow = true;
+    this.scene.add(fountainBasin);
+    this.atmosphere.createWaterSurface(8.8, 8.8, 188, -148, 0.72, 0x38bdf8, 0x0369a1, true);
+    this._addCollider(183, 193, -153, -143, 0, 2.5, 'fountain');
+
+    const hiraSignTex = this._makeSignTexture(['HIRANANDANI ESTATE', 'THANE WEST · BOULEVARD'], '#1e3a5f', '#ffffff', '#f5b93a');
+    const hiraBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(9.5, 2.0, 0.25),
+      new THREE.MeshStandardMaterial({ map: hiraSignTex, roughness: 0.45 })
+    );
+    hiraBoard.position.set(158, 5.6, -124);
+    this.scene.add(hiraBoard);
+
+    // ------------------------------------------------------------------
+    // 3. THANE STATION & TALAO PALI (East / SE)
+    // ------------------------------------------------------------------
+    addExtraRoad(148, -10, 14, 152, 'Talao Pali Road');
+    addExtraRoad(182, 0, 114, 12, 'Station Market Rd');
+    addExtraRoad(182, -68, 86, 10, 'Station Forecourt Rd');
+
+    // Talao Pali Lake (rippling animated water shader!)
+    const tpX = 188;
+    const tpZ = 40;
+    const tpW = 58;
+    const tpD = 50;
+    this.atmosphere.createWaterSurface(tpW, tpD, tpX, tpZ, 0.26, 0x209eb5, 0x0a3f57);
+    this.lakes.push({ x: tpX, z: tpZ, w: tpW, d: tpD, name: 'Talao Pali' });
+
+    for (const [cx, cz, cw, cd] of [
+      [tpX, tpZ - tpD / 2 - 1.1, tpW + 4, 2.2],
+      [tpX, tpZ + tpD / 2 + 1.1, tpW + 4, 2.2],
+      [tpX - tpW / 2 - 1.1, tpZ, 2.2, tpD + 4],
+      [tpX + tpW / 2 + 1.1, tpZ, 2.2, tpD + 4],
+    ]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.65, cd), stoneMat);
+      wall.position.set(cx, 0.32, cz);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      this.scene.add(wall);
+      this._addCollider(cx - cw / 2, cx + cw / 2, cz - cd / 2, cz + cd / 2, 0, 2.5, 'talao_curb');
+    }
+
+    // Thane Station arched canopy facade & signboard
+    const stnMat = new THREE.MeshStandardMaterial({ color: 0xe6d7c3, roughness: 0.78 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.55, metalness: 0.25 });
+    const stnBody = new THREE.Mesh(new THREE.BoxGeometry(36, 10.5, 16), stnMat);
+    stnBody.position.set(194, 5.25, -42);
+    stnBody.castShadow = true;
+    stnBody.receiveShadow = true;
+    this.scene.add(stnBody);
+    const stnRoof = new THREE.Mesh(new THREE.BoxGeometry(40, 1.4, 20), canopyMat);
+    stnRoof.position.set(194, 11.2, -42);
+    stnRoof.castShadow = true;
+    this.scene.add(stnRoof);
+    const stnSignTex = this._makeSignTexture(['THANE STATION', 'PLATFORM 1–10  ·  CENTRAL'], '#1e3a8a', '#fef08a', '#f8fafc');
+    const stnSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 3.2),
+      new THREE.MeshStandardMaterial({ map: stnSignTex, emissiveMap: stnSignTex, emissive: 0xffffff, emissiveIntensity: 0.25 })
+    );
+    stnSign.position.set(175.8, 7.6, -42);
+    stnSign.rotation.y = -Math.PI / 2;
+    this.scene.add(stnSign);
+    this._addCollider(176, 212, -50, -34, 0, 12, 'thane_station');
+
+    // Colorful Talao Pali market stalls along Station Market Rd
+    const stallColors = [0xd94626, 0x0f766e, 0xd97706, 0x7c3aed, 0x2563eb];
+    for (let i = 0; i < 5; i++) {
+      const sx = 166 + i * 11;
+      const sz = -14;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(6.5, 3.2, 5.2), stoneMat);
+      base.position.set(sx, 1.6, sz);
+      base.castShadow = true;
+      this.scene.add(base);
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(7.2, 0.45, 6.2),
+        new THREE.MeshStandardMaterial({ color: stallColors[i % stallColors.length], roughness: 0.65 })
+      );
+      awning.position.set(sx, 3.45, sz);
+      awning.castShadow = true;
+      this.scene.add(awning);
+      this._addCollider(sx - 3.3, sx + 3.3, sz - 2.6, sz + 2.6, 0, 4, 'stall');
+    }
+
+    // Streetlamps along Talao Pali
+    for (let lz = 12; lz <= 68; lz += 22) {
+      this._addStreetLamp(156, lz, 0, Math.PI / 2);
     }
   }
 
@@ -1340,7 +1546,7 @@ export class ThaneWorld {
 
   /**
    * Resolve a horizontal circle (x, z, radius, footY, bodyHeight) against world AABB colliders.
-   * Returns corrected { x, z, hit, hitNormalX, hitNormalZ }.
+   * Returns corrected { x, z, hit, nx, nz }.
    */
   resolveCircleCollisions(x, z, radius, footY = 0, bodyHeight = 1.8) {
     let rx = THREE.MathUtils.clamp(x, WORLD_BOUNDS.minX + radius, WORLD_BOUNDS.maxX - radius);
@@ -1371,7 +1577,6 @@ export class ThaneWorld {
           nx += pnx;
           nz += pnz;
         } else {
-          // Center inside AABB: eject via shortest face
           const left = rx - c.minX;
           const right = c.maxX - rx;
           const top = rz - c.minZ;
@@ -1401,8 +1606,20 @@ export class ThaneWorld {
     if (Math.abs(z - FLYOVER.centerZ) <= FLYOVER.halfWidth + 1 && Math.abs(x) <= FLYOVER.rampEnd && y > 1.8) {
       return 'GHODBUNDER FLYOVER';
     }
-    if (z <= -76 && z >= -126) {
+    if (z <= -76 && z >= -124) {
       return 'GHODBUNDER ROAD';
+    }
+    if (z < -124 && x < -90) {
+      return 'UPVAN LAKE';
+    }
+    if (z < -124 && x > 90) {
+      return 'HIRANANDANI ESTATE';
+    }
+    if (x > 125 && z > -76 && z < -8) {
+      return 'THANE STATION';
+    }
+    if (x > 125 && z >= -8) {
+      return 'TALAO PALI';
     }
     if (Math.hypot(x, z) < 25) {
       return 'BRAHMAND CHOWK';
@@ -1414,7 +1631,6 @@ export class ThaneWorld {
   }
 
   cycleTimePreset() {
-    // Jump cleanly to next lighting preset (Morning -> Golden Hour -> Dusk -> Night)
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < TIME_PRESETS.length; i++) {
@@ -1439,7 +1655,6 @@ export class ThaneWorld {
 
   _lerpPreset(h) {
     const wrapped = ((h % 24) + 24) % 24;
-    // Wrap table smoothly around midnight
     const keys = [
       { ...TIME_PRESETS[3], hour: 22.0 - 24 },
       ...TIME_PRESETS,
@@ -1458,7 +1673,9 @@ export class ThaneWorld {
 
   _applyLighting(h) {
     const { a, b, t } = this._lerpPreset(h);
+    const topSky = new THREE.Color(a.topSky).lerp(new THREE.Color(b.topSky), t);
     const sky = new THREE.Color(a.sky).lerp(new THREE.Color(b.sky), t);
+    const cloudCol = new THREE.Color(a.cloud).lerp(new THREE.Color(b.cloud), t);
     const fog = new THREE.Color(a.fog).lerp(new THREE.Color(b.fog), t);
     const sunCol = new THREE.Color(a.sunColor).lerp(new THREE.Color(b.sunColor), t);
     const hemiSky = new THREE.Color(a.hemiSky).lerp(new THREE.Color(b.hemiSky), t);
@@ -1484,6 +1701,15 @@ export class ThaneWorld {
     this.nightFactor = nf;
     this.chowkLight.intensity = nf * 22;
 
+    this.atmosphere.applyLighting({
+      topColor: topSky,
+      horizonColor: sky,
+      sunColor: sunCol,
+      sunOffset: this._sunOffset,
+      nightFactor: nf,
+      cloudColor: cloudCol,
+    });
+
     for (const entry of this.nightMaterials) {
       entry.mat.emissiveIntensity = THREE.MathUtils.lerp(entry.day, entry.night, nf);
     }
@@ -1495,17 +1721,17 @@ export class ThaneWorld {
     }
   }
 
-  update(dt, focusX, focusZ) {
+  update(dt, focusX, focusZ, camera = null) {
     if (this.autoCycle) {
       this.timeHours = (this.timeHours + dt * this.cycleSpeed) % 24;
       this._applyLighting(this.timeHours);
     }
-    // Move fitted directional shadow frustum with the player (crisp shadows across the whole city!)
     this.sunLight.target.position.set(focusX, 0, focusZ);
     this.sunLight.position.set(
       focusX + this._sunOffset.x,
       this._sunOffset.y,
       focusZ + this._sunOffset.z
     );
+    this.atmosphere.update(dt, focusX, focusZ, camera);
   }
 }
