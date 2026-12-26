@@ -98,11 +98,12 @@ class InstanceBatcher {
 }
 
 export class ModularCityBuilder {
-  constructor(scene, nightMaterials, windowMaterials, makeSignTexture) {
+  constructor(scene, nightMaterials, windowMaterials, makeSignTexture, gi = null) {
     this.scene = scene;
     this.nightMaterials = nightMaterials;
     this.windowMaterials = windowMaterials;
     this.makeSignTexture = makeSignTexture;
+    this.gi = gi;
     this.batch = new InstanceBatcher();
 
     this._initSharedKit();
@@ -129,6 +130,14 @@ export class ModularCityBuilder {
     this.tankMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.62, metalness: 0.1 });
     this.shrubMat = new THREE.MeshStandardMaterial({ color: 0x2f7d3a, roughness: 0.88, metalness: 0.0 });
     this.solarMat = new THREE.MeshStandardMaterial({ color: 0x172c4f, roughness: 0.22, metalness: 0.75 });
+
+    // Inject cheap real-time GI street bounce + neighbor color bleed + contact AO
+    if (this.gi) {
+      this.gi.patchMaterial(this.wallMat);
+      this.gi.patchMaterial(this.trimMat);
+      this.gi.patchMaterial(this.accentMat);
+      this.gi.patchMaterial(this.awnMat);
+    }
 
     // Window glass materials (split into 2 groups: dark reflective vs warm night-lit)
     this.winDarkMat = new THREE.MeshStandardMaterial({
@@ -462,7 +471,7 @@ export class ModularCityBuilder {
       const isShutter = i === 0 && rng() > 0.55;
       const framePos = this._faceToWorld(bx, bz, halfW, halfD, face, u, 1.42, 0.21);
       this._pushPart('dark', this.boxGeo, this.darkFrameMat, framePos, bayW - 0.3, 2.7, 0.16);
-      const innerPos = this._faceToWorld(bx, bz, halfW, halfD, face, u, 1.38, 0.26);
+      const innerPos = this._faceToWorld(bx, bz, halfW, halfD, face, u, 1.38, 0.32);
       if (isShutter) {
         this._pushPart('shutter', this.boxGeo, this.shutterMat, innerPos, bayW - 0.56, 2.45, 0.08);
       } else {

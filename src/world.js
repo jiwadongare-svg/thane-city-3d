@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makeCanvasTexture } from './assets.js';
 import { AtmosphereSystem } from './atmosphere.js';
 import { ModularCityBuilder } from './buildings.js';
+import { GlobalIlluminationSystem } from './gi.js';
 
 /**
  * Thane City 3D World Builder — Phase 2 (All 5 Interconnected Districts):
@@ -161,12 +161,8 @@ export class ThaneWorld {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(room, 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
-    room.dispose();
-    pmrem.dispose();
+    // Step 2: Custom Thane City color-bounce PMREM probe + shadowless bounce fill rig
+    this.gi = new GlobalIlluminationSystem(this.scene, this.renderer);
 
     this.scene.background = new THREE.Color(0x89c2f0);
     this.scene.fog = new THREE.FogExp2(0xaad2f2, 0.0024);
@@ -953,7 +949,8 @@ export class ThaneWorld {
       this.scene,
       this.nightMaterials,
       this.windowMaterials,
-      (lines, bg, fg, border) => this._makeSignTexture(lines, bg, fg, border)
+      (lines, bg, fg, border) => this._makeSignTexture(lines, bg, fg, border),
+      this.gi
     );
 
     const addTower = (x, z, w, d, h, palIdx, shopFace = null, signIdx = 0) => {
@@ -1587,6 +1584,13 @@ export class ThaneWorld {
       sunOffset: this._sunOffset,
       nightFactor: nf,
       cloudColor: cloudCol,
+    });
+
+    this.gi.applyLighting({
+      sunOffset: this._sunOffset,
+      sunColor: sunCol,
+      nightFactor: nf,
+      skyColor: sky,
     });
 
     for (const entry of this.nightMaterials) {
