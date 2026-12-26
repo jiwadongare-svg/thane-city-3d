@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { makeCanvasTexture } from './assets.js';
 import { AtmosphereSystem } from './atmosphere.js';
+import { ModularCityBuilder } from './buildings.js';
 
 /**
  * Thane City 3D World Builder — Phase 2 (All 5 Interconnected Districts):
@@ -948,112 +949,16 @@ export class ThaneWorld {
   }
 
   _buildBrahmandTowers() {
-    // Authentic pastel-terracotta/cream Thane residential towers + ground floor shops
-    const palettes = [
-      { base: '#f0dfd0', accent: '#c97b53', roof: '#8c4e32', shop: '#0f766e' },
-      { base: '#e5ebf2', accent: '#4c7ba0', roof: '#334e68', shop: '#b45309' },
-      { base: '#f2e8c9', accent: '#c4933b', roof: '#7c5c20', shop: '#991b1b' },
-      { base: '#dce8e1', accent: '#4c826d', roof: '#2d5244', shop: '#1d4ed8' },
-      { base: '#e8d9dc', accent: '#9c5a6c', roof: '#613441', shop: '#6d28d9' },
-    ];
-
-    const shopSignTexts = [
-      ['THANE CHAI HOUSE', 'GARAM MASALA CHAI'],
-      ['BRAHMAND SUPERMART', 'OPEN 24 HOURS'],
-      ['MH 04 AUTO PARTS', 'REPAIR & TYRES'],
-      ['WADA PAV CORNER', 'FRESH & HOT'],
-      ['SAHYADRI MEDICAL', 'PHARMACY'],
-    ];
-
-    const tankGeo = new THREE.CylinderGeometry(1.1, 1.1, 2.2, 10);
-    const tankMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const shopSignMatCache = new Map();
-    const getShopSignMat = (signIdx, bgHex) => {
-      const key = `${signIdx}|${bgHex}`;
-      if (shopSignMatCache.has(key)) return shopSignMatCache.get(key);
-      const signTex = this._makeSignTexture(
-        shopSignTexts[signIdx % shopSignTexts.length],
-        bgHex,
-        '#ffffff',
-        '#fde68a'
-      );
-      const signMat = new THREE.MeshStandardMaterial({
-        map: signTex,
-        emissiveMap: signTex,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.2,
-        roughness: 0.45,
-      });
-      this.nightMaterials.push({ mat: signMat, day: 0.05, night: 0.85 });
-      shopSignMatCache.set(key, signMat);
-      return signMat;
-    };
-    const roofMatCache = new Map();
-    const getRoofMat = (hex) => {
-      if (!roofMatCache.has(hex)) {
-        roofMatCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85 }));
-      }
-      return roofMatCache.get(hex);
-    };
-    const awningMatCache = new Map();
-    const getAwningMat = (hex) => {
-      if (!awningMatCache.has(hex)) {
-        awningMatCache.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.65 }));
-      }
-      return awningMatCache.get(hex);
-    };
+    this.modularBuildings = new ModularCityBuilder(
+      this.scene,
+      this.nightMaterials,
+      this.windowMaterials,
+      (lines, bg, fg, border) => this._makeSignTexture(lines, bg, fg, border)
+    );
 
     const addTower = (x, z, w, d, h, palIdx, shopFace = null, signIdx = 0) => {
-      const p = palettes[palIdx % palettes.length];
-      const { mat } = this._createFacadePair(p.base, p.accent, 4, 7);
-
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      body.position.set(x, h * 0.5, z);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      this.scene.add(body);
-
-      // Rooftop parapet & characteristic Thane water tank
-      const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.9, d + 0.5), getRoofMat(p.roof));
-      parapet.position.set(x, h + 0.45, z);
-      parapet.castShadow = true;
-      this.scene.add(parapet);
-
-      const tank = new THREE.Mesh(tankGeo, tankMat);
-      tank.position.set(x + w * 0.22, h + 1.8, z - d * 0.2);
-      this.scene.add(tank);
-
-      // Ground floor shopfront awning
-      if (shopFace) {
-        const awningMat = getAwningMat(p.shop);
-        const signMat = getShopSignMat(signIdx, p.shop);
-
-        if (shopFace === 'E' || shopFace === 'W') {
-          const sx = shopFace === 'E' ? x + w * 0.5 + 0.7 : x - w * 0.5 - 0.7;
-          const awning = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.25, d * 0.78), awningMat);
-          awning.position.set(sx, 3.3, z);
-          awning.castShadow = true;
-          this.scene.add(awning);
-
-          const board = new THREE.Mesh(new THREE.PlaneGeometry(d * 0.72, 1.25), signMat);
-          board.position.set(sx + (shopFace === 'E' ? 0.05 : -0.05), 4.15, z);
-          board.rotation.y = shopFace === 'E' ? Math.PI / 2 : -Math.PI / 2;
-          this.scene.add(board);
-        } else {
-          const sz = shopFace === 'S' ? z + d * 0.5 + 0.7 : z - d * 0.5 - 0.7;
-          const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.25, 1.4), awningMat);
-          awning.position.set(x, 3.3, sz);
-          awning.castShadow = true;
-          this.scene.add(awning);
-
-          const board = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.72, 1.25), signMat);
-          board.position.set(x, 4.15, sz + (shopFace === 'S' ? 0.05 : -0.05));
-          board.rotation.y = shopFace === 'S' ? 0 : Math.PI;
-          this.scene.add(board);
-        }
-      }
-
-      this._addCollider(x - w * 0.5, x + w * 0.5, z - d * 0.5, z + d * 0.5, 0, h + 3, 'building');
+      const totalH = this.modularBuildings.addResidentialBuilding(x, z, w, d, h, palIdx, shopFace, signIdx);
+      this._addCollider(x - w * 0.5, x + w * 0.5, z - d * 0.5, z + d * 0.5, 0, totalH + 4, 'building');
     };
 
     // North-West Brahmand residential cluster (x: -55..-18, z: -64..-16)
@@ -1064,57 +969,41 @@ export class ThaneWorld {
 
     // North-East Brahmand residential cluster (x: 18..55, z: -64..-16)
     addTower(29, -28, 17, 15, 27, 3, 'W', 3);
-    addTower(49, -28, 14, 15, 21, 0, 'S', 1);
+    addTower(49, -28, 14, 15, 21, 5, 'S', 5);
     addTower(30, -54, 19, 14, 32, 4, 'W', 4);
-    addTower(50, -54, 14, 14, 24, 1, 'N', 2);
+    addTower(50, -54, 14, 14, 24, 6, 'N', 6);
 
     // South-West Brahmand cluster (x: -55..-18, z: 16..44)
     addTower(-28, 28, 16, 14, 20, 1, 'E', 1);
-    addTower(-48, 28, 15, 14, 26, 4, 'N', 0);
+    addTower(-48, 28, 15, 14, 26, 4, 'N', 7);
 
     // South-East cluster behind Safe House
     addTower(48, 28, 16, 15, 24, 2, 'N', 3);
-    addTower(28, 42, 14, 10, 17, 0, 'W', 4);
+    addTower(28, 42, 14, 10, 17, 7, 'W', 4);
 
     // Outer West & East Brahmand apartment blocks
-    addTower(-92, -32, 20, 18, 28, 0, 'E', 2);
-    addTower(-92, 28, 18, 18, 22, 2, 'E', 3);
+    addTower(-92, -32, 20, 18, 28, 5, 'E', 2);
+    addTower(-92, 28, 18, 18, 22, 2, 'E', 5);
     addTower(-92, 60, 18, 14, 18, 3, 'N', 0);
-    addTower(92, -32, 20, 18, 31, 1, 'W', 4);
+    addTower(92, -32, 20, 18, 31, 6, 'W', 4);
     addTower(92, 28, 18, 18, 25, 4, 'W', 1);
-    addTower(92, 60, 18, 14, 20, 2, 'N', 2);
+    addTower(92, 60, 18, 14, 20, 7, 'N', 6);
 
     // South of South Loop Lane (z > 68)
     addTower(-34, 78, 20, 14, 21, 2, 'N', 3);
-    addTower(34, 78, 20, 14, 23, 1, 'N', 0);
+    addTower(34, 78, 20, 14, 23, 1, 'N', 7);
     addTower(0, 106, 22, 14, 18, 0, 'N', 1);
 
-    // North side of Ghodbunder Road (modern commercial towers previewing Thane corridor)
+    // North side of Ghodbunder Road (modern stepped commercial towers with vertical fins)
     const addCommercialTower = (x, z, w, d, h, palIdx) => {
-      const p = palettes[palIdx % palettes.length];
-      const { mat } = this._createFacadePair(
-        palIdx % 2 === 0 ? '#5c7c99' : '#e2e8f0',
-        palIdx % 2 === 0 ? '#314961' : '#94a3b8',
-        6,
-        14,
-        true
-      );
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.set(x, h * 0.5, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 1.0, d + 0.6), getRoofMat(p.accent));
-      cap.position.set(x, h + 0.5, z);
-      this.scene.add(cap);
-      this._addCollider(x - w * 0.5, x + w * 0.5, z - d * 0.5, z + d * 0.5, 0, h + 2, 'tower');
+      const finalH = this.modularBuildings.addCommercialTower(x, z, w, d, h, palIdx);
+      this._addCollider(x - w * 0.5, x + w * 0.5, z - d * 0.5, z + d * 0.5, 0, finalH + 6, 'tower');
     };
 
     addCommercialTower(-75, -142, 22, 18, 42, 0);
     addCommercialTower(-32, -145, 24, 18, 52, 1);
-    addCommercialTower(18, -144, 20, 18, 46, 0);
-    addCommercialTower(66, -142, 24, 18, 58, 1);
+    addCommercialTower(18, -144, 20, 18, 46, 2);
+    addCommercialTower(66, -142, 24, 18, 58, 3);
     addCommercialTower(118, -142, 22, 18, 48, 0);
   }
 
@@ -1412,27 +1301,16 @@ export class ThaneWorld {
     addExtraRoad(158, -168, 14, 108, 'Hiranandani Boulevard');
     addExtraRoad(168, -172, 118, 12, 'Hiranandani Plaza Rd');
 
-    const { mat: glassBlue } = this._createFacadePair('#4e7ca8', '#294866', 6, 14, true);
-    const { mat: glassSilver } = this._createFacadePair('#dbe4ee', '#7f93a8', 6, 14, true);
-    const crownGold = new THREE.MeshStandardMaterial({ color: 0xd4a44d, metalness: 0.6, roughness: 0.32 });
-
     const hiraTowers = [
-      [130, -198, 22, 20, 62, glassBlue],
-      [188, -198, 24, 20, 74, glassSilver],
-      [216, -158, 20, 18, 56, glassBlue],
-      [216, -198, 20, 20, 68, glassSilver],
-      [130, -148, 18, 16, 48, glassSilver],
+      [130, -198, 22, 20, 62, 0],
+      [188, -198, 24, 20, 74, 1],
+      [216, -158, 20, 18, 56, 2],
+      [216, -198, 20, 20, 68, 3],
+      [130, -148, 18, 16, 48, 1],
     ];
-    for (const [x, z, w, d, h, m] of hiraTowers) {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      body.position.set(x, h * 0.5, z);
-      body.castShadow = true;
-      body.receiveShadow = true;
-      this.scene.add(body);
-      const spire = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, 1.8, d * 0.86), crownGold);
-      spire.position.set(x, h + 0.9, z);
-      this.scene.add(spire);
-      this._addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, 0, h + 3, 'hira_tower');
+    for (const [x, z, w, d, h, pIdx] of hiraTowers) {
+      const finalH = this.modularBuildings.addCommercialTower(x, z, w, d, h, pIdx);
+      this._addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, 0, finalH + 6, 'hira_tower');
     }
 
     // Hiranandani Central Park & ornamental fountain
@@ -1509,29 +1387,30 @@ export class ThaneWorld {
     this.scene.add(stnSign);
     this._addCollider(176, 212, -50, -34, 0, 12, 'thane_station');
 
-    // Colorful Talao Pali market stalls along Station Market Rd
+    // Colorful Talao Pali modular market stalls along Station Market Rd
     const stallColors = [0xd94626, 0x0f766e, 0xd97706, 0x7c3aed, 0x2563eb];
     for (let i = 0; i < 5; i++) {
       const sx = 166 + i * 11;
       const sz = -14;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(6.5, 3.2, 5.2), stoneMat);
-      base.position.set(sx, 1.6, sz);
-      base.castShadow = true;
-      this.scene.add(base);
-      const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(7.2, 0.45, 6.2),
-        new THREE.MeshStandardMaterial({ color: stallColors[i % stallColors.length], roughness: 0.65 })
+      this.modularBuildings.addResidentialBuilding(sx, sz, 6.8, 5.4, 4.6 + (i % 2) * 3.0, i + 2, 'S', i + 3);
+      // Small recessed counter skirt in front
+      const counter = new THREE.Mesh(
+        new THREE.BoxGeometry(5.8, 0.95, 0.7),
+        new THREE.MeshStandardMaterial({ color: stallColors[i % stallColors.length], roughness: 0.7 })
       );
-      awning.position.set(sx, 3.45, sz);
-      awning.castShadow = true;
-      this.scene.add(awning);
-      this._addCollider(sx - 3.3, sx + 3.3, sz - 2.6, sz + 2.6, 0, 4, 'stall');
+      counter.position.set(sx, 0.48, sz + 3.0);
+      counter.castShadow = true;
+      this.scene.add(counter);
+      this._addCollider(sx - 3.4, sx + 3.4, sz - 2.7, sz + 3.2, 0, 8, 'stall');
     }
 
     // Streetlamps along Talao Pali
     for (let lz = 12; lz <= 68; lz += 22) {
       this._addStreetLamp(156, lz, 0, Math.PI / 2);
     }
+
+    // Flush all modular building parts into batched InstancedMeshes
+    this.modularBuildings.flush();
   }
 
   getGroundHeight(x, z, currentY = 0) {
