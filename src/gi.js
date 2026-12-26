@@ -42,24 +42,28 @@ export class GlobalIlluminationSystem {
       probe.add(m);
     };
 
-    // Sky zenith (cool clear blue)
-    mkPanel(40, 40, 0x62a2eb, 0, 14, 0, Math.PI / 2, 0);
+    // Vivid crisp sky zenith (clear sky reflection on clearcoat car roofs & hoods)
+    mkPanel(48, 48, 0x3b8eea, 0, 14, 0, Math.PI / 2, 0);
     // Warm sunlit road / sandstone pavement floor bounce
-    mkPanel(40, 40, 0x9b8064, 0, -8, 0, -Math.PI / 2, 0);
+    mkPanel(48, 48, 0x9b8064, 0, -8, 0, -Math.PI / 2, 0);
 
     // Surrounding Thane neighborhood color-bounce cards (terracotta, ochre, sage, glass)
-    mkPanel(24, 14, 0xd99068, 0, 2, -16, 0, 0);                // North: terracotta tower bounce
-    mkPanel(24, 14, 0x7cb0a1, 0, 2, 16, 0, Math.PI);           // South: green trees & teal awning bounce
-    mkPanel(24, 14, 0xe8c488, 16, 2, 0, 0, -Math.PI / 2);      // East: sunlit sandstone bounce
-    mkPanel(24, 14, 0x6e9dc7, -16, 2, 0, 0, Math.PI / 2);      // West: cool sky/glass bounce
+    mkPanel(28, 14, 0xd99068, 0, 2, -16, 0, 0);                // North: terracotta tower bounce
+    mkPanel(28, 14, 0x7cb0a1, 0, 2, 16, 0, Math.PI);           // South: green trees & teal awning bounce
+    mkPanel(28, 14, 0xe8c488, 16, 2, 0, 0, -Math.PI / 2);      // East: sunlit sandstone bounce
+    mkPanel(28, 14, 0x6e9dc7, -16, 2, 0, 0, Math.PI / 2);      // West: cool sky/glass bounce
 
-    // Bright warm sun glow card in the upper sky so metals & glass catch crisp sun tint
-    mkPanel(10, 10, 0xfff0c2, 10, 11, 8, 0.55, -0.7, true);
+    // ONE tight, crisp HDR-bright circular sun disc for automotive clearcoat specular highlight
+    const sunDiscMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+    sunDiscMat.color.setRGB(5.5, 5.1, 4.2);
+    const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 12), sunDiscMat);
+    sunDisc.position.set(11, 12.5, 8.5);
+    probe.add(sunDisc);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const rt = pmrem.fromScene(probe, 0.04);
+    const rt = pmrem.fromScene(probe, 0.02);
     this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = 0.62;
+    this.scene.environmentIntensity = 0.68;
     pmrem.dispose();
   }
 

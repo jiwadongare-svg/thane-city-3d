@@ -1052,10 +1052,10 @@ export class ThaneWorld {
       this._addStreetLamp(x, -79.5, 0, Math.PI);
     }
 
-    // Streetlamps ringing Brahmand Chowk
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      this._addStreetLamp(Math.cos(a) * 24.5, Math.sin(a) * 24.5, 0, -a - Math.PI / 2);
+    // Streetlamps ringing Brahmand Chowk (placed on the 4 diagonal corners clear of all roads!)
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      this._addStreetLamp(Math.cos(a) * 23.5, Math.sin(a) * 23.5, 0, -a - Math.PI / 2);
     }
 
     // Wooden benches & bollards near Chowk

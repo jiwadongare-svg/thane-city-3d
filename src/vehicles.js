@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeCanvasTexture } from './assets.js';
 
 /**
@@ -238,48 +239,61 @@ export class Vehicle {
   }
 
   _buildMeshByShape() {
+    const shape = this.spec.shape;
+    // Two-layer automotive clear coat: deep metallic color base + mirror-smooth glossy lacquer layer
     const paintMat = new THREE.MeshPhysicalMaterial({
       color: this.spec.bodyColor,
-      metalness: 0.45,
-      roughness: 0.24,
+      metalness: shape === 'auto' ? 0.35 : 0.62,
+      roughness: shape === 'auto' ? 0.36 : 0.3,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      clearcoatRoughness: shape === 'auto' ? 0.06 : 0.025,
+      ior: 1.56,
+      reflectivity: 1.0,
+      specularIntensity: 1.0,
+      specularColor: new THREE.Color(0xffffff),
+      envMapIntensity: 1.55,
     });
-    const accentMat = new THREE.MeshStandardMaterial({
+    const accentMat = new THREE.MeshPhysicalMaterial({
       color: this.spec.accentColor,
-      roughness: 0.35,
-      metalness: 0.35,
+      metalness: 0.48,
+      roughness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      ior: 1.52,
+      envMapIntensity: 1.35,
     });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x141923, roughness: 0.5, metalness: 0.3 });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x182b3e,
-      metalness: 0.1,
-      roughness: 0.08,
+      color: 0x15273a,
+      metalness: 0.15,
+      roughness: 0.03,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.015,
+      ior: 1.52,
+      envMapIntensity: 1.6,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.86,
     });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.94, roughness: 0.12 });
     const plateMat = this._makePlateMesh(this.spec.plate);
-    const shape = this.spec.shape;
 
     if (shape === 'auto') {
-      // Iconic Maharashtra Black/Green & Yellow 3-Wheeler Auto-Rickshaw!
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.58, 2.65), paintMat);
+      // Iconic Maharashtra Black/Green & Yellow 3-Wheeler Auto-Rickshaw with glossy enamel coat!
+      const base = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.58, 2.65, 3, 0.1), paintMat);
       base.position.set(0, 0.58, 0.05);
       base.castShadow = true;
       this.bodyPivot.add(base);
 
-      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.36, 0.72), accentMat);
+      const hood = new THREE.Mesh(new RoundedBoxGeometry(1.32, 0.36, 0.72, 3, 0.09), accentMat);
       hood.position.set(0, 0.85, -1.02);
       this.bodyPivot.add(hood);
 
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 2.15), accentMat);
+      const canopy = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.18, 2.15, 3, 0.07), accentMat);
       canopy.position.set(0, 1.72, 0.22);
       canopy.castShadow = true;
       this.bodyPivot.add(canopy);
 
-      const backCurtain = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.88, 0.2), paintMat);
+      const backCurtain = new THREE.Mesh(new RoundedBoxGeometry(1.34, 0.88, 0.22, 2, 0.05), paintMat);
       backCurtain.position.set(0, 1.28, 1.2);
       this.bodyPivot.add(backCurtain);
 
@@ -311,23 +325,22 @@ export class Vehicle {
     }
 
     if (shape === 'suv') {
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.72, 4.7), paintMat);
+      const chassis = new THREE.Mesh(new RoundedBoxGeometry(2.08, 0.74, 4.7, 4, 0.14), paintMat);
       chassis.position.set(0, 0.74, 0);
       chassis.castShadow = true;
       chassis.receiveShadow = true;
       this.bodyPivot.add(chassis);
 
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.72, 3.05), glassMat);
+      const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.88, 0.72, 3.05, 3, 0.12), glassMat);
       cabin.position.set(0, 1.42, 0.42);
       cabin.castShadow = true;
       this.bodyPivot.add(cabin);
 
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.14, 2.95), paintMat);
+      const roof = new THREE.Mesh(new RoundedBoxGeometry(1.84, 0.18, 2.95, 3, 0.07), paintMat);
       roof.position.set(0, 1.82, 0.42);
       roof.castShadow = true;
       this.bodyPivot.add(roof);
 
-      // Roof rack & rear spare wheel
       for (const rx of [-0.74, 0.74]) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 2.3), chromeMat);
         rail.position.set(rx, 1.94, 0.42);
@@ -361,18 +374,18 @@ export class Vehicle {
     }
 
     if (shape === 'hatchback') {
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.58, 3.6), paintMat);
+      const chassis = new THREE.Mesh(new RoundedBoxGeometry(1.82, 0.6, 3.62, 4, 0.14), paintMat);
       chassis.position.set(0, 0.58, 0);
       chassis.castShadow = true;
       chassis.receiveShadow = true;
       this.bodyPivot.add(chassis);
 
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.58, 2.25), glassMat);
+      const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.56, 0.58, 2.25, 3, 0.12), glassMat);
       cabin.position.set(0, 1.14, 0.34);
       cabin.castShadow = true;
       this.bodyPivot.add(cabin);
 
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.1, 2.1), accentMat);
+      const roof = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.14, 2.1, 3, 0.06), accentMat);
       roof.position.set(0, 1.46, 0.36);
       this.bodyPivot.add(roof);
 
@@ -394,35 +407,35 @@ export class Vehicle {
       return;
     }
 
-    // Coupe / Roadster / Police Interceptor
+    // Coupe / Roadster / Police Interceptor — beveled showroom curves catch sky & crisp sun ribbon!
     const isPolice = shape === 'police';
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.56, 4.46), paintMat);
+    const chassis = new THREE.Mesh(new RoundedBoxGeometry(1.96, 0.58, 4.48, 4, 0.14), paintMat);
     chassis.position.set(0, 0.56, 0);
     chassis.castShadow = true;
     chassis.receiveShadow = true;
     this.bodyPivot.add(chassis);
 
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.14, 4.54), isPolice ? accentMat : trimMat);
+    const skirt = new THREE.Mesh(new RoundedBoxGeometry(2.04, 0.14, 4.56, 2, 0.05), isPolice ? accentMat : trimMat);
     skirt.position.set(0, 0.32, 0);
     this.bodyPivot.add(skirt);
 
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.18, 1.55), paintMat);
+    const hood = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.22, 1.62, 4, 0.09), paintMat);
     hood.position.set(0, 0.82, -1.35);
-    hood.rotation.x = 0.09;
+    hood.rotation.x = 0.085;
     hood.castShadow = true;
     this.bodyPivot.add(hood);
 
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(isPolice ? 1.96 : 0.26, 0.03, isPolice ? 1.2 : 4.4), accentMat);
-    stripe.position.set(0, isPolice ? 0.86 : 0.855, isPolice ? 0.2 : 0);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(isPolice ? 1.98 : 0.26, 0.03, isPolice ? 1.2 : 4.28), accentMat);
+    stripe.position.set(0, isPolice ? 0.86 : 0.865, isPolice ? 0.2 : 0);
     this.bodyPivot.add(stripe);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.5, 2.0), glassMat);
-    cabin.position.set(0, 1.07, 0.25);
+    const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.64, 0.52, 2.02, 4, 0.13), glassMat);
+    cabin.position.set(0, 1.08, 0.25);
     cabin.castShadow = true;
     this.bodyPivot.add(cabin);
 
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 1.55), paintMat);
-    roof.position.set(0, 1.33, 0.32);
+    const roof = new THREE.Mesh(new RoundedBoxGeometry(1.54, 0.16, 1.58, 4, 0.07), paintMat);
+    roof.position.set(0, 1.35, 0.32);
     roof.castShadow = true;
     this.bodyPivot.add(roof);
 
