@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getFlyoverDeckHeight } from './world.js';
 
 /**
@@ -35,71 +36,157 @@ export class WorldLifeManager {
   }
 
   _spawnPedestrians() {
-    const shirts = [0xef4444, 0xf59e0b, 0x10b981, 0x8b5cf6, 0xec4899, 0x06b6d4, 0xf97316];
-    const pants = [0x1f2937, 0x334155, 0x475569, 0x3b2f2f];
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc68b59, roughness: 0.7 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x181414, roughness: 0.88 });
-
-    const paths = [
-      { ax: -11.5, az: -62, bx: -11.5, bz: 48 }, // Brahmand Main West footpath
-      { ax: 11.5, az: -62, bx: 11.5, bz: -18 },  // Brahmand Main East footpath
-      { ax: -215, az: -138, bx: -132, bz: -138 }, // Upvan Lake promenade
-      { ax: 155.2, az: 16, bx: 155.2, bz: 68 },     // Talao Pali promenade
-      { ax: 162, az: -6, bx: 215, bz: -6 },       // Station Market footpath
-      { ax: -55, az: 11, bx: 55, bz: 11 },        // Brahmand Cross Lane
-      { ax: 152, az: -195, bx: 152, bz: -136 },   // Hiranandani park walk
+    const shirtHexes = [
+      0xef4444, 0xf59e0b, 0x10b981, 0x8b5cf6, 0xec4899, 0x06b6d4,
+      0xf97316, 0x3b82f6, 0xf8fafc, 0x14b8a6, 0xe11d48, 0x84cc16,
     ];
+    const pantHexes = [0x1f2937, 0x334155, 0x475569, 0x3b2f2f, 0x1e293b];
+    const skinHexes = [0xc68b59, 0xb5784a, 0xd8a070];
+
+    const shirtMats = shirtHexes.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.76 }));
+    const pantMats = pantHexes.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.86 }));
+    const skinHeadMats = skinHexes.map(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74 }));
+
+    // 19 paved footpath corridors cleanly outside every road carriageway & Chowk circle
+    const zones = [
+      { ax: -10.2, az: -74, bx: -10.2, bz: -26, halfW: 0.95, count: 6, name: 'Brahmand NW Sidewalk' },
+      { ax: -10.2, az: 26, bx: -10.2, bz: 47, halfW: 0.95, count: 5, name: 'Brahmand SW Sidewalk' },
+      { ax: 10.0, az: -74, bx: 10.0, bz: -26, halfW: 0.95, count: 6, name: 'Brahmand NE Sidewalk' },
+      { ax: 10.0, az: 34, bx: 10.0, bz: 47, halfW: 0.95, count: 4, name: 'Brahmand SE Sidewalk' },
+      { ax: -60, az: 8.2, bx: -26, bz: 8.2, halfW: 0.85, count: 4, name: 'Cross Lane SW' },
+      { ax: -60, az: -8.2, bx: -26, bz: -8.2, halfW: 0.85, count: 3, name: 'Cross Lane NW' },
+      { ax: 26, az: 8.2, bx: 60, bz: 8.2, halfW: 0.85, count: 4, name: 'Cross Lane SE' },
+      { ax: 26, az: -8.2, bx: 60, bz: -8.2, halfW: 0.85, count: 3, name: 'Cross Lane NE' },
+      { ax: -60, az: 64.2, bx: -12, bz: 64.2, halfW: 0.95, count: 3, name: 'South Loop W' },
+      { ax: 12, az: 64.2, bx: 60, bz: 64.2, halfW: 0.95, count: 3, name: 'South Loop E' },
+      { ax: -42, az: -79.2, bx: -12, bz: -79.2, halfW: 0.95, count: 4, name: 'Ghodbunder S West' },
+      { ax: 12, az: -79.2, bx: 60, bz: -79.2, halfW: 0.95, count: 4, name: 'Ghodbunder S Mid' },
+      { ax: 76, az: -79.2, bx: 138, bz: -79.2, halfW: 0.95, count: 4, name: 'Ghodbunder S East' },
+      { ax: -112, az: -120.8, bx: 146, bz: -120.8, halfW: 1.15, count: 7, name: 'Ghodbunder N Towers' },
+      { ax: -214, az: -140.8, bx: -132, bz: -140.8, halfW: 1.25, count: 4, name: 'Upvan Lakefront' },
+      { ax: 148.5, az: -163, bx: 148.5, bz: -125, halfW: 0.75, count: 3, name: 'Hiranandani West' },
+      { ax: 167.5, az: -163, bx: 167.5, bz: -125, halfW: 0.75, count: 3, name: 'Hiranandani Park' },
+      { ax: 138.2, az: 8, bx: 138.2, bz: 58, halfW: 0.85, count: 3, name: 'Talao Pali West' },
+      { ax: 158, az: -8.8, bx: 222, bz: -8.8, halfW: 0.75, count: 5, name: 'Station Market' },
+    ];
+    this.pedestrianZones = zones;
 
     const bodyGeo = new THREE.BoxGeometry(0.4, 0.56, 0.24);
-    const legGeo = new THREE.BoxGeometry(0.16, 0.68, 0.16);
-    const headGeo = new THREE.BoxGeometry(0.26, 0.28, 0.26);
+    const armGeo = new THREE.BoxGeometry(0.13, 0.48, 0.14);
+    const legGeo = new THREE.BoxGeometry(0.16, 0.66, 0.16);
 
-    for (let i = 0; i < 16; i++) {
-      const p = paths[i % paths.length];
-      const t = (i * 0.37) % 1;
-      const g = new THREE.Group();
-      const sMat = new THREE.MeshStandardMaterial({ color: shirts[i % shirts.length], roughness: 0.75 });
-      const pMat = new THREE.MeshStandardMaterial({ color: pants[i % pants.length], roughness: 0.85 });
+    // Merge skin head + crisp dark hair cap per skin tone (saves 78 draw calls with zero gradient bleed)
+    const colorBox = (w, h, d, hex, tx = 0, ty = 0, tz = 0) => {
+      const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+      if (tx || ty || tz) g.translate(tx, ty, tz);
+      const count = g.attributes.position.count;
+      const arr = new Float32Array(count * 3);
+      const col = new THREE.Color(hex);
+      for (let idx = 0; idx < count; idx++) {
+        arr[idx * 3] = col.r;
+        arr[idx * 3 + 1] = col.g;
+        arr[idx * 3 + 2] = col.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return g;
+    };
+    const headGeos = skinHexes.map((skinHex) =>
+      mergeGeometries([
+        colorBox(0.25, 0.27, 0.25, skinHex, 0, -0.01, 0),
+        colorBox(0.27, 0.1, 0.27, 0x181414, 0, 0.11, 0.01),
+      ])
+    );
 
-      const torso = new THREE.Mesh(bodyGeo, sMat);
-      torso.position.y = 1.05;
-      torso.castShadow = true;
-      g.add(torso);
+    let pedId = 0;
+    for (let zIdx = 0; zIdx < zones.length; zIdx++) {
+      const z = zones[zIdx];
+      const dx = z.bx - z.ax;
+      const dz = z.bz - z.az;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      z.len = len;
+      z.dirX = dx / len;
+      z.dirZ = dz / len;
+      // Right-hand perpendicular to zone forward axis
+      z.perpX = -z.dirZ;
+      z.perpZ = z.dirX;
 
-      const head = new THREE.Mesh(headGeo, skinMat);
-      head.position.y = 1.5;
-      head.castShadow = true;
-      g.add(head);
+      for (let k = 0; k < z.count; k++) {
+        const i = pedId++;
+        const g = new THREE.Group();
+        const heightScale = 0.91 + ((i * 29) % 9) * 0.025;
 
-      const hair = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.28), hairMat);
-      hair.position.set(0, 1.63, 0.01);
-      g.add(hair);
+        const torso = new THREE.Mesh(bodyGeo, shirtMats[i % shirtMats.length]);
+        torso.position.y = 1.02;
+        torso.castShadow = true;
+        g.add(torso);
 
-      const legL = new THREE.Mesh(legGeo, pMat);
-      legL.position.set(-0.1, 0.38, 0);
-      g.add(legL);
-      const legR = new THREE.Mesh(legGeo, pMat);
-      legR.position.set(0.1, 0.38, 0);
-      g.add(legR);
+        const skinIdx = i % skinHexes.length;
+        const head = new THREE.Mesh(headGeos[skinIdx], skinHeadMats[skinIdx]);
+        head.position.y = 1.49;
+        g.add(head);
 
-      const x = THREE.MathUtils.lerp(p.ax, p.bx, t);
-      const z = THREE.MathUtils.lerp(p.az, p.bz, t);
-      g.position.set(x, 0, z);
-      this.scene.add(g);
+        const armL = new THREE.Mesh(armGeo, shirtMats[i % shirtMats.length]);
+        armL.position.set(-0.27, 1.0, 0);
+        g.add(armL);
+        const armR = new THREE.Mesh(armGeo, shirtMats[i % shirtMats.length]);
+        armR.position.set(0.27, 1.0, 0);
+        g.add(armR);
 
-      this.pedestrians.push({
-        group: g,
-        legL,
-        legR,
-        path: p,
-        t,
-        dir: i % 2 === 0 ? 1 : -1,
-        speed: 1.4 + (i % 3) * 0.45,
-        fleeTimer: 0,
-        fleeVx: 0,
-        fleeVz: 0,
-        phase: i * 0.9,
-      });
+        const legL = new THREE.Mesh(legGeo, pantMats[i % pantMats.length]);
+        legL.position.set(-0.1, 0.36, 0);
+        g.add(legL);
+        const legR = new THREE.Mesh(legGeo, pantMats[i % pantMats.length]);
+        legR.position.set(0.1, 0.36, 0);
+        g.add(legR);
+
+        g.scale.setScalar(heightScale);
+
+        const t = (k + 0.35 + ((i * 17) % 10) * 0.03) / Math.max(1, z.count);
+        const laneOffset = (((i * 37) % 11) / 10 - 0.5) * 2 * z.halfW * 0.78;
+        let x = THREE.MathUtils.lerp(z.ax, z.bx, THREE.MathUtils.clamp(t, 0.06, 0.94)) + z.perpX * laneOffset;
+        let pz = THREE.MathUtils.lerp(z.az, z.bz, THREE.MathUtils.clamp(t, 0.06, 0.94)) + z.perpZ * laneOffset;
+
+        const curbCheck = this.world.clampOffRoad(x, pz, 0.55);
+        x = curbCheck.x;
+        pz = curbCheck.z;
+        const colCheck = this.world.resolveCircleCollisions(x, pz, 0.42, 0, 1.7);
+        x = colCheck.x;
+        pz = colCheck.z;
+
+        const dir = k % 2 === 0 ? 1 : -1;
+        // Distinct natural walking speeds (strollers 1.15 m/s up to brisk commuters 2.38 m/s)
+        const speed = 1.15 + ((i * 53 + zIdx * 19) % 17) * 0.075;
+        const vx = z.dirX * dir * speed;
+        const vz = z.dirZ * dir * speed;
+
+        g.position.set(x, 0, pz);
+        g.rotation.y = Math.atan2(-vx, -vz);
+        this.scene.add(g);
+
+        this.pedestrians.push({
+          id: i,
+          group: g,
+          armL,
+          armR,
+          legL,
+          legR,
+          zone: z,
+          t: THREE.MathUtils.clamp(t, 0.06, 0.94),
+          dir,
+          laneOffset,
+          speed,
+          x,
+          z: pz,
+          vx,
+          vz,
+          yaw: Math.atan2(-vx, -vz),
+          fleeTimer: 0,
+          fleeVx: 0,
+          fleeVz: 0,
+          phase: i * 0.95,
+          radius: 0.34,
+        });
+      }
     }
   }
 
@@ -813,6 +900,309 @@ export class WorldLifeManager {
     }
   }
 
+  _updatePedestrians(dt, player, vehicles) {
+    const peds = this.pedestrians;
+    const count = peds.length;
+    if (count === 0) return;
+
+    // 1. Build O(N) spatial hash grid (3.0m cells, integer keys)
+    const grid = new Map();
+    const cellKey = (cx, cz) => ((cx + 512) << 11) | (cz + 512);
+    for (let i = 0; i < count; i++) {
+      const p = peds[i];
+      const cx = Math.floor(p.x / 3.0);
+      const cz = Math.floor(p.z / 3.0);
+      const k = cellKey(cx, cz);
+      let bucket = grid.get(k);
+      if (!bucket) {
+        bucket = [];
+        grid.set(k, bucket);
+      }
+      bucket.push(p);
+    }
+
+    const props = this.world.propObstacles || [];
+    const safeDt = Math.max(0.004, dt);
+
+    // 2. Steer each pedestrian with priority-truncated forces
+    for (let i = 0; i < count; i++) {
+      const ped = peds[i];
+      let targetVx = 0;
+      let targetVz = 0;
+      let maxSpd = ped.speed;
+
+      // React if a fast player vehicle speeds right next to sidewalk
+      if (ped.fleeTimer <= 0 && player.inVehicle && player.inVehicle.getSpeedKPH() > 28) {
+        const dx = ped.x - player.x;
+        const dz = ped.z - player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 8.5) {
+          ped.fleeTimer = 2.2;
+          ped.fleeVx = (dx / Math.max(0.1, d)) * 4.5;
+          ped.fleeVz = (dz / Math.max(0.1, d)) * 4.5;
+        }
+      }
+
+      let desDirX = 0;
+      let desDirZ = -1;
+
+      if (ped.fleeTimer > 0) {
+        ped.fleeTimer -= dt;
+        targetVx = ped.fleeVx;
+        targetVz = ped.fleeVz;
+        maxSpd = 5.2;
+        const fl = Math.hypot(targetVx, targetVz);
+        if (fl > 0.01) {
+          desDirX = targetVx / fl;
+          desDirZ = targetVz / fl;
+        }
+      } else {
+        const z = ped.zone;
+        // Project current position onto corridor spine
+        const relX = ped.x - z.ax;
+        const relZ = ped.z - z.az;
+        const along = relX * z.dirX + relZ * z.dirZ;
+
+        if (along >= z.len - 1.3) ped.dir = -1;
+        else if (along <= 1.3) ped.dir = 1;
+
+        const lookAheadAlong = THREE.MathUtils.clamp(along + ped.dir * 2.8, 0.8, z.len - 0.8);
+        const goalX = z.ax + z.dirX * lookAheadAlong + z.perpX * ped.laneOffset;
+        const goalZ = z.az + z.dirZ * lookAheadAlong + z.perpZ * ped.laneOffset;
+
+        const gx = goalX - ped.x;
+        const gz = goalZ - ped.z;
+        const gDist = Math.max(0.01, Math.hypot(gx, gz));
+        desDirX = gx / gDist;
+        desDirZ = gz / gDist;
+        targetVx = desDirX * ped.speed;
+        targetVz = desDirZ * ped.speed;
+      }
+
+      // Priority steering accumulator: curb > crowd separation/sidestep > props & vehicles
+      let steerX = 0;
+      let steerZ = 0;
+
+      // 2a. Soft curb sensor (steer away before ever stepping off the curb)
+      const probeX = ped.x + desDirX * 0.85;
+      const probeZ = ped.z + desDirZ * 0.85;
+      const curbProbe = this.world.clampOffRoad(probeX, probeZ, 0.72);
+      if (curbProbe.pushed) {
+        const nLen = Math.hypot(curbProbe.nx, curbProbe.nz);
+        if (nLen > 0.001) {
+          steerX += (curbProbe.nx / nLen) * 6.4;
+          steerZ += (curbProbe.nz / nLen) * 6.4;
+        }
+      }
+
+      // 2b. Crowd separation + predictive side-stepping around nearby pedestrians
+      const rightX = -desDirZ;
+      const rightZ = desDirX;
+      const pcx = Math.floor(ped.x / 3.0);
+      const pcz = Math.floor(ped.z / 3.0);
+
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = grid.get(cellKey(pcx + ox, pcz + oz));
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            const other = bucket[b];
+            if (other === ped) continue;
+            const toOtherX = other.x - ped.x;
+            const toOtherZ = other.z - ped.z;
+            const dSq = toOtherX * toOtherX + toOtherZ * toOtherZ;
+            if (dSq > 6.76 || dSq < 1e-6) continue; // > 2.6m
+
+            const d = Math.sqrt(dSq);
+            const awayX = -toOtherX / d;
+            const awayZ = -toOtherZ / d;
+
+            // Direct personal-space repulsion when close
+            if (d < 1.2) {
+              const push = ((1.2 - d) / 1.2) * 4.8;
+              steerX += awayX * push;
+              steerZ += awayZ * push;
+            }
+
+            // Predictive lateral side-step when other pedestrian lies ahead in our path
+            const fwdDot = toOtherX * desDirX + toOtherZ * desDirZ;
+            if (fwdDot > -0.15 && d < 2.55) {
+              const signedRight = toOtherX * rightX + toOtherZ * rightZ;
+              if (Math.abs(signedRight) < 1.15) {
+                // Step consistently past them (keep-left convention on neutral head-on, else widen offset)
+                const evadeSign = Math.abs(signedRight) > 0.14 ? -Math.sign(signedRight) : -1;
+                const prox = (2.55 - d) / 2.55;
+                const sideForce = prox * 3.8;
+                steerX += rightX * evadeSign * sideForce;
+                steerZ += rightZ * evadeSign * sideForce;
+              }
+            }
+          }
+        }
+      }
+
+      // 2c. Avoid roadside trees & lamp poles cleanly
+      for (let pIdx = 0; pIdx < props.length; pIdx++) {
+        const pr = props[pIdx];
+        const dx = ped.x - pr.x;
+        const dz = ped.z - pr.z;
+        const minClear = pr.r + 0.72;
+        if (Math.abs(dx) > minClear || Math.abs(dz) > minClear) continue;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minClear * minClear && dSq > 1e-5) {
+          const d = Math.sqrt(dSq);
+          const push = ((minClear - d) / minClear) * 5.0;
+          steerX += (dx / d) * push;
+          steerZ += (dz / d) * push;
+        }
+      }
+
+      // 2d. Steer politely around player & parked cars near curb
+      if (!player.inVehicle) {
+        const dx = ped.x - player.x;
+        const dz = ped.z - player.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < 3.24 && dSq > 1e-5) {
+          const d = Math.sqrt(dSq);
+          const push = ((1.8 - d) / 1.8) * 3.6;
+          steerX += (dx / d) * push;
+          steerZ += (dz / d) * push;
+        }
+      }
+      for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+        const v = vehicles[vIdx];
+        const vr = (v.spec?.radius || 2.0) + 0.85;
+        const dx = ped.x - v.x;
+        const dz = ped.z - v.z;
+        if (Math.abs(dx) > vr || Math.abs(dz) > vr) continue;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < vr * vr && dSq > 1e-5) {
+          const d = Math.sqrt(dSq);
+          const push = ((vr - d) / vr) * 6.5;
+          steerX += (dx / d) * push;
+          steerZ += (dz / d) * push;
+        }
+      }
+
+      // Priority truncation: avoidance budget takes priority before desired travel velocity
+      const desiredVx = targetVx + steerX;
+      const desiredVz = targetVz + steerZ;
+      const dSpd = Math.hypot(desiredVx, desiredVz);
+      let finalVx = desiredVx;
+      let finalVz = desiredVz;
+      if (dSpd > maxSpd * 1.15) {
+        const s = (maxSpd * 1.15) / dSpd;
+        finalVx *= s;
+        finalVz *= s;
+      }
+
+      const blend = 1 - Math.exp(-8.5 * safeDt);
+      ped.vx = THREE.MathUtils.lerp(ped.vx, finalVx, blend);
+      ped.vz = THREE.MathUtils.lerp(ped.vz, finalVz, blend);
+
+      ped.x += ped.vx * dt;
+      ped.z += ped.vz * dt;
+
+      // Hard wall/building collider resolution + hard curb containment
+      const col = this.world.resolveCircleCollisions(ped.x, ped.z, 0.36, 0, 1.7);
+      ped.x = col.x;
+      ped.z = col.z;
+
+      const roadGuard = this.world.clampOffRoad(ped.x, ped.z, 0.48);
+      if (roadGuard.pushed) {
+        ped.x = roadGuard.x;
+        ped.z = roadGuard.z;
+        const nLen = Math.hypot(roadGuard.nx, roadGuard.nz);
+        if (nLen > 0.001) {
+          const nx = roadGuard.nx / nLen;
+          const nz = roadGuard.nz / nLen;
+          const vn = ped.vx * nx + ped.vz * nz;
+          if (vn < 0) {
+            ped.vx -= vn * nx;
+            ped.vz -= vn * nz;
+          }
+          if (ped.fleeTimer > 0) {
+            const fn = ped.fleeVx * nx + ped.fleeVz * nz;
+            if (fn < 0) {
+              ped.fleeVx -= fn * nx;
+              ped.fleeVz -= fn * nz;
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Fast pairwise solid personal-radius guard (zero pedestrian overlap) + final curb lock
+    for (let i = 0; i < count; i++) {
+      const a = peds[i];
+      const cx = Math.floor(a.x / 3.0);
+      const cz = Math.floor(a.z / 3.0);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = grid.get(cellKey(cx + ox, cz + oz));
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            const other = bucket[b];
+            if (other.id <= a.id) continue;
+            const dx = a.x - other.x;
+            const dz = a.z - other.z;
+            const minSep = a.radius + other.radius + 0.04; // 0.72m
+            const dSq = dx * dx + dz * dz;
+            if (dSq < minSep * minSep && dSq > 1e-6) {
+              const d = Math.sqrt(dSq);
+              const push = (minSep - d) * 0.5;
+              const nx = dx / d;
+              const nz = dz / d;
+              a.x += nx * push;
+              a.z += nz * push;
+              other.x -= nx * push;
+              other.z -= nz * push;
+            }
+          }
+        }
+      }
+      const guard = this.world.clampOffRoad(a.x, a.z, 0.48);
+      a.x = guard.x;
+      a.z = guard.z;
+    }
+
+    // 4. Sync 3D positions, smooth heading yaw, articulated walk cycles & distance visibility cull
+    const refX = player.x;
+    const refZ = player.z;
+    const maxVisDistSq = 145 * 145;
+    for (let i = 0; i < count; i++) {
+      const ped = peds[i];
+      const dSq = (ped.x - refX) * (ped.x - refX) + (ped.z - refZ) * (ped.z - refZ);
+      const visible = dSq <= maxVisDistSq;
+      if (ped.group.visible !== visible) ped.group.visible = visible;
+      if (!visible) continue;
+
+      const speedNow = Math.hypot(ped.vx, ped.vz);
+
+      if (speedNow > 0.15) {
+        const targetYaw = Math.atan2(-ped.vx, -ped.vz);
+        let diff = targetYaw - ped.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        ped.yaw += diff * Math.min(1, 10 * safeDt);
+      }
+
+      ped.phase += dt * (2.5 + speedNow * 3.4);
+      const strideAmp = THREE.MathUtils.clamp(speedNow * 0.3, 0.1, 0.65);
+      const swing = Math.sin(ped.phase) * strideAmp;
+      const bob = Math.abs(Math.sin(ped.phase)) * 0.035;
+
+      ped.group.position.set(ped.x, bob, ped.z);
+      ped.group.rotation.y = ped.yaw;
+      ped.legL.rotation.x = swing;
+      ped.legR.rotation.x = -swing;
+      if (ped.armL && ped.armR) {
+        ped.armL.rotation.x = -swing * 0.72;
+        ped.armR.rotation.x = swing * 0.72;
+      }
+    }
+  }
+
   update(dt, player, vehicles = []) {
     // Wanted decay over time when calm
     if (this.wantedLevel > 0) {
@@ -823,54 +1213,8 @@ export class WorldLifeManager {
       }
     }
 
-    // Update pedestrians (patrol footpath or flee from cars / shots)
-    for (const ped of this.pedestrians) {
-      const pos = ped.group.position;
-      if (ped.fleeTimer > 0) {
-        ped.fleeTimer -= dt;
-        const nx = pos.x + ped.fleeVx * dt;
-        const nz = pos.z + ped.fleeVz * dt;
-        const col = this.world.resolveCircleCollisions(nx, nz, 0.45, 0, 1.7);
-        pos.x = col.x;
-        pos.z = col.z;
-        ped.group.rotation.y = Math.atan2(-ped.fleeVx, -ped.fleeVz);
-        ped.phase += dt * 13;
-      } else {
-        if (player.inVehicle && player.inVehicle.getSpeedKPH() > 28) {
-          const dx = pos.x - player.x;
-          const dz = pos.z - player.z;
-          const d = Math.hypot(dx, dz);
-          if (d < 8.5) {
-            ped.fleeTimer = 2.4;
-            ped.fleeVx = (dx / Math.max(0.1, d)) * 4.5;
-            ped.fleeVz = (dz / Math.max(0.1, d)) * 4.5;
-          }
-        }
-        const p = ped.path;
-        const len = Math.max(1, Math.hypot(p.bx - p.ax, p.bz - p.az));
-        ped.t += (ped.dir * ped.speed * dt) / len;
-        if (ped.t >= 1) {
-          ped.t = 1;
-          ped.dir = -1;
-        } else if (ped.t <= 0) {
-          ped.t = 0;
-          ped.dir = 1;
-        }
-        const tx = THREE.MathUtils.lerp(p.ax, p.bx, ped.t);
-        const tz = THREE.MathUtils.lerp(p.az, p.bz, ped.t);
-        const vx = tx - pos.x;
-        const vz = tz - pos.z;
-        pos.x = tx;
-        pos.z = tz;
-        if (Math.hypot(vx, vz) > 0.001) {
-          ped.group.rotation.y = Math.atan2(-vx, -vz);
-        }
-        ped.phase += dt * 6.8;
-      }
-      const swing = Math.sin(ped.phase) * 0.55;
-      ped.legL.rotation.x = swing;
-      ped.legR.rotation.x = -swing;
-    }
+    // Update sidewalk crowd steering across Thane City
+    this._updatePedestrians(dt, player, vehicles);
 
     // Update Spline AI Traffic across all lanes
     this._updateTraffic(dt, player, vehicles);

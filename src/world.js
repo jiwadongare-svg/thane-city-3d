@@ -122,6 +122,7 @@ export class ThaneWorld {
     this.roads = []; // minimap / traffic metadata
     this.lakes = []; // minimap lake rectangles
     this.speedBumps = []; // physical raised speed breakers sampled by wheel suspension
+    this.propObstacles = []; // ground-level trees and lamp poles avoided by sidewalk crowd steering
     this.districtLabels = [
       { name: 'BRAHMAND', x: 0, z: 22 },
       { name: 'GHODBUNDER RD', x: -12, z: -100 },
@@ -1065,6 +1066,9 @@ export class ThaneWorld {
     g.add(bulb);
     this.scene.add(g);
     this.streetLampBulbs.push(bulb);
+    if (!onFlyover && baseY === 0) {
+      this.propObstacles.push({ x, z, r: 0.35 });
+    }
   }
 
   _buildStreetFurnitureAndSigns() {
@@ -1199,6 +1203,7 @@ export class ThaneWorld {
     const tint = new THREE.Color();
     treeCoords.forEach(([tx, tz], idx) => {
       const s = 0.85 + ((idx * 37) % 10) * 0.045;
+      this.propObstacles.push({ x: tx, z: tz, r: 0.65 * s });
       dummy.position.set(tx, 2.2 * s, tz);
       dummy.scale.set(s, s, s);
       dummy.rotation.set(0, idx * 1.1, 0);
@@ -1516,6 +1521,95 @@ export class ThaneWorld {
     }
 
     return { x: rx, z: rz, hit, nx, nz };
+  }
+
+  /**
+   * Returns true if (x, z) lies inside (or within margin of) any paved roadway,
+   * the Brahmand Chowk roundabout carriageway, or the Safe House driveway pad.
+   */
+  isPointOnRoad(x, z, margin = 0.35) {
+    for (let i = 0; i < this.roads.length; i++) {
+      const r = this.roads[i];
+      if (Math.abs(x - r.x) < r.w * 0.5 + margin && Math.abs(z - r.z) < r.d * 0.5 + margin) {
+        return true;
+      }
+    }
+    if (x * x + z * z < (23.5 + margin) * (23.5 + margin)) {
+      return true;
+    }
+    if (Math.abs(x - 13) < 8.0 + margin && Math.abs(z - 24) < 7.5 + margin) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Hard curb containment: pushes any pedestrian within `margin` meters of a road surface
+   * back onto the nearest curb edge and returns { x, z, pushed, nx, nz }.
+   */
+  clampOffRoad(x, z, margin = 0.48) {
+    let rx = x;
+    let rz = z;
+    let pushed = false;
+    let nx = 0;
+    let nz = 0;
+
+    for (let pass = 0; pass < 2; pass++) {
+      const chowkR = 23.5 + margin;
+      const cDistSq = rx * rx + rz * rz;
+      if (cDistSq < chowkR * chowkR) {
+        const d = Math.max(0.001, Math.sqrt(cDistSq));
+        const pnx = rx / d;
+        const pnz = rz / d;
+        rx = pnx * chowkR;
+        rz = pnz * chowkR;
+        nx += pnx;
+        nz += pnz;
+        pushed = true;
+      }
+
+      // Safe House driveway (x: 13, w: 16, z: 24, d: 15)
+      const dhx = 8.0 + margin;
+      const dhz = 7.5 + margin;
+      if (Math.abs(rx - 13) < dhx && Math.abs(rz - 24) < dhz) {
+        const ox = dhx - Math.abs(rx - 13);
+        const oz = dhz - Math.abs(rz - 24);
+        if (ox < oz) {
+          const sx = rx >= 13 ? 1 : -1;
+          rx = 13 + sx * dhx;
+          nx += sx;
+        } else {
+          const sz = rz >= 24 ? 1 : -1;
+          rz = 24 + sz * dhz;
+          nz += sz;
+        }
+        pushed = true;
+      }
+
+      for (let i = 0; i < this.roads.length; i++) {
+        const r = this.roads[i];
+        const hw = r.w * 0.5 + margin;
+        const hd = r.d * 0.5 + margin;
+        const dx = rx - r.x;
+        const dz = rz - r.z;
+        if (Math.abs(dx) < hw && Math.abs(dz) < hd) {
+          const penX = hw - Math.abs(dx);
+          const penZ = hd - Math.abs(dz);
+          if (penX < penZ) {
+            const sx = dx >= 0 ? 1 : -1;
+            rx = r.x + sx * hw;
+            nx += sx;
+          } else {
+            const sz = dz >= 0 ? 1 : -1;
+            rz = r.z + sz * hd;
+            nz += sz;
+          }
+          pushed = true;
+        }
+      }
+    }
+
+    return { x: rx, z: rz, pushed, nx, nz };
   }
 
   getDistrictAt(x, z, y = 0) {
