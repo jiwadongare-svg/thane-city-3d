@@ -45,7 +45,7 @@ class ThaneCityGame {
       [VEHICLE_SPECS.hatchback, 16, -24, 0, false],         // Brahmand Main Ave Hatchback
       [VEHICLE_SPECS.suv, -148, -132, Math.PI / 2, false],  // Upvan Lakefront SUV
       [VEHICLE_SPECS.roadster, 158, -148, 0, false],        // Hiranandani Estate Supercar
-      [VEHICLE_SPECS.police, -48, -86, -Math.PI / 2, true], // Ghodbunder Police Interceptor (AI chase ready)
+      [VEHICLE_SPECS.police, -48, -79.4, -Math.PI / 2, true], // Ghodbunder Police Interceptor shoulder lookout
     ];
     for (const [spec, vx, vz, vyaw, isPoliceAI] of spawnList) {
       const v = new Vehicle(spec, vx, vz, vyaw, this.scene);

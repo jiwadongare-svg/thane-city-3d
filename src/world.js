@@ -423,8 +423,9 @@ export class ThaneWorld {
       this.scene.add(curb);
       this._addCollider(x1, x2, -101.2, -98.8, 0, 1.5, 'median');
     };
-    addMedianSeg(-220, -116);
-    addMedianSeg(116, 220);
+    addMedianSeg(-174, -116);
+    addMedianSeg(116, 140);
+    addMedianSeg(168, 178);
 
     // Highway lane markings batched into a single InstancedMesh (1 draw call vs 148!)
     const dashGeo = new THREE.PlaneGeometry(5.5, 0.24);
