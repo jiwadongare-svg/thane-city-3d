@@ -24,6 +24,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0xf5b93a,
     plate: 'MH 04 GT 01',
     price: 0,
+    susp: { heaveK: 135, heaveC: 11.2, pitchK: 110, pitchC: 9.0, rollK: 120, rollC: 9.6, diveGain: 0.0032, rollGain: 0.0044, maxTravel: 0.16 },
   },
   suv: {
     id: 'suv',
@@ -43,6 +44,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0x94a3b8,
     plate: 'MH 04 SV 44',
     price: 4500,
+    susp: { heaveK: 88, heaveC: 8.4, pitchK: 75, pitchC: 7.2, rollK: 72, rollC: 6.8, diveGain: 0.0045, rollGain: 0.0068, maxTravel: 0.24 },
   },
   hatchback: {
     id: 'hatchback',
@@ -62,6 +64,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0x38bdf8,
     plate: 'MH 04 HB 12',
     price: 2000,
+    susp: { heaveK: 105, heaveC: 9.2, pitchK: 88, pitchC: 8.0, rollK: 86, rollC: 7.8, diveGain: 0.0038, rollGain: 0.0058, maxTravel: 0.18 },
   },
   auto: {
     id: 'auto',
@@ -81,6 +84,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0xfacc15,
     plate: 'MH 04 AR 77',
     price: 1200,
+    susp: { heaveK: 92, heaveC: 7.4, pitchK: 78, pitchC: 6.6, rollK: 66, rollC: 6.0, diveGain: 0.0048, rollGain: 0.0085, maxTravel: 0.2 },
   },
   police: {
     id: 'police',
@@ -100,6 +104,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0x1d4ed8,
     plate: 'MH 04 P 100',
     price: 9000,
+    susp: { heaveK: 128, heaveC: 10.8, pitchK: 105, pitchC: 8.8, rollK: 115, rollC: 9.4, diveGain: 0.0034, rollGain: 0.0048, maxTravel: 0.18 },
   },
   roadster: {
     id: 'roadster',
@@ -119,6 +124,7 @@ export const VEHICLE_SPECS = {
     accentColor: 0x0f172a,
     plate: 'MH 04 EV 99',
     price: 12000,
+    susp: { heaveK: 155, heaveC: 12.6, pitchK: 130, pitchC: 10.4, rollK: 145, rollC: 11.2, diveGain: 0.0026, rollGain: 0.0038, maxTravel: 0.14 },
   },
 };
 
@@ -135,8 +141,17 @@ export class Vehicle {
     this.yaw = yaw;
     this.steerAngle = 0;
     this.speed = 0;
+    this.prevFwdVel = 0;
+    this.prevMeanGroundY = 0;
+
+    // 3-DOF damped spring-damper body suspension state
+    this.suspHeave = 0;
+    this.suspHeaveVel = 0;
     this.pitch = 0;
+    this.suspPitchVel = 0;
     this.roll = 0;
+    this.suspRollVel = 0;
+
     this.wheelSpin = 0;
     this.isDrifting = false;
     this.isBraking = false;
@@ -149,6 +164,7 @@ export class Vehicle {
     this.bodyPivot = new THREE.Group();
     this.group.add(this.bodyPivot);
 
+    this.wheels = []; // { steerPivot, wheelMesh, lx, baseY, lz, radius, isFront, groundY }
     this.wheelPivots = [];
     this.wheelMeshes = [];
     this.brakeLights = [];
@@ -201,6 +217,16 @@ export class Vehicle {
       steerPivot.add(wheelMesh);
       this.group.add(steerPivot);
       this.wheelMeshes.push(wheelMesh);
+      this.wheels.push({
+        steerPivot,
+        wheelMesh,
+        lx: wx,
+        baseY: wy,
+        lz: wz,
+        radius: tireRadius,
+        isFront,
+        groundY: 0,
+      });
       if (isFront) this.wheelPivots.push(steerPivot);
     }
   }
@@ -619,6 +645,7 @@ export class Vehicle {
     const col = world.resolveCircleCollisions(this.x + this.vx * dt, this.z + this.vz * dt, s.radius, this.y, 1.4);
     this.x = col.x;
     this.z = col.z;
+    let impactImpulse = 0;
     if (col.hit) {
       const len = Math.hypot(col.nx, col.nz);
       if (len > 0.001) {
@@ -626,6 +653,7 @@ export class Vehicle {
         const nz = col.nz / len;
         const dot = this.vx * nx + this.vz * nz;
         if (dot < 0) {
+          impactImpulse = Math.min(1.5, Math.abs(dot) * 0.06);
           this.vx -= 1.35 * dot * nx;
           this.vz -= 1.35 * dot * nz;
           this.vx *= 0.72;
@@ -634,22 +662,116 @@ export class Vehicle {
       }
     }
 
-    const groundY = world.getGroundHeight(this.x, this.z, this.y);
-    const prevGround = this.y;
-    this.y = THREE.MathUtils.lerp(this.y, groundY, 1 - Math.exp(-18 * dt));
+    // ------------------------------------------------------------------
+    // Step 4: Spring Suspension + Per-Wheel Ground Contact Tracking
+    // ------------------------------------------------------------------
+    const cosY = Math.cos(this.yaw);
+    const sinY = Math.sin(this.yaw);
+    let sumY = 0;
+    let frontSumY = 0;
+    let frontCount = 0;
+    let rearSumY = 0;
+    let rearCount = 0;
+    let leftSumY = 0;
+    let leftCount = 0;
+    let rightSumY = 0;
+    let rightCount = 0;
 
-    const slopePitch = THREE.MathUtils.clamp(
-      (this.y - prevGround) / Math.max(0.05, Math.abs(fwdVel) * dt + 0.05),
-      -0.25,
-      0.25
-    );
-    const accelPitch = THREE.MathUtils.clamp(-throttle * 0.035, -0.04, 0.04);
-    this.pitch = THREE.MathUtils.lerp(this.pitch, slopePitch * 0.65 + accelPitch, 1 - Math.exp(-10 * dt));
-    this.roll = THREE.MathUtils.lerp(
-      this.roll,
-      -steerInput * speedFactor * (isDrifting ? 0.09 : 0.05),
-      1 - Math.exp(-10 * dt)
-    );
+    const wheelTrackLerp = 1 - Math.exp(-52 * dt);
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i];
+      // Transform local wheel offset (lx, lz) into world XZ
+      const wx = this.x + w.lx * cosY + w.lz * sinY;
+      const wz = this.z - w.lx * sinY + w.lz * cosY;
+      const targetGY = world.getGroundHeight(wx, wz, this.y);
+      w.groundY = THREE.MathUtils.lerp(w.groundY, targetGY, wheelTrackLerp);
+
+      sumY += w.groundY;
+      if (w.lz < 0) {
+        frontSumY += w.groundY;
+        frontCount++;
+      } else {
+        rearSumY += w.groundY;
+        rearCount++;
+      }
+      if (w.lx < -0.1) {
+        leftSumY += w.groundY;
+        leftCount++;
+      } else if (w.lx > 0.1) {
+        rightSumY += w.groundY;
+        rightCount++;
+      }
+    }
+
+    const meanGroundY = this.wheels.length ? sumY / this.wheels.length : world.getGroundHeight(this.x, this.z, this.y);
+    const groundDelta = meanGroundY - this.prevMeanGroundY;
+    this.prevMeanGroundY = meanGroundY;
+
+    // Wheels/axles track mean road height smoothly; spring absorbs rapid vertical bumps!
+    const prevCarY = this.y;
+    this.y = THREE.MathUtils.lerp(this.y, meanGroundY, 1 - Math.exp(-26 * dt));
+    const roadStepErr = meanGroundY - this.y;
+
+    const frontMeanY = frontCount ? frontSumY / frontCount : meanGroundY;
+    const rearMeanY = rearCount ? rearSumY / rearCount : meanGroundY;
+    const leftMeanY = leftCount ? leftSumY / leftCount : meanGroundY;
+    const rightMeanY = rightCount ? rightSumY / rightCount : meanGroundY;
+
+    // Road geometry slope angles
+    const roadPitch = Math.atan2(frontMeanY - rearMeanY, 2.7);
+    const roadRoll = Math.atan2(rightMeanY - leftMeanY, 1.8);
+
+    // Inertial longitudinal acceleration (negative = braking -> front nose dips!)
+    const safeDt = Math.max(0.004, dt);
+    const fwdAccel = THREE.MathUtils.clamp((fwdVel - this.prevFwdVel) / safeDt, -42, 32);
+    this.prevFwdVel = fwdVel;
+
+    // Inertial lateral centrifugal acceleration during turns (positive = left turn -> body leans right!)
+    const yawRate = steerInput * s.turnRate * speedFactor * driftBonus * revSign;
+    const latAccel = THREE.MathUtils.clamp(fwdVel * yawRate, -32, 32);
+
+    const susp = s.susp ?? {
+      heaveK: 110,
+      heaveC: 9.5,
+      pitchK: 95,
+      pitchC: 8.4,
+      rollK: 100,
+      rollC: 8.8,
+      diveGain: 0.0032,
+      rollGain: 0.0048,
+      maxTravel: 0.16,
+    };
+
+    // Feed speed-breaker / ramp-crest vertical velocity & collisions into the heave & pitch springs
+    if (Math.abs(groundDelta) > 0.002) {
+      const bumpVel = THREE.MathUtils.clamp(groundDelta / safeDt, -4.5, 4.5);
+      this.suspHeaveVel -= bumpVel * 0.42;
+      this.suspPitchVel += THREE.MathUtils.clamp((frontMeanY - rearMeanY) * 8.5, -1.8, 1.8);
+    }
+    if (impactImpulse > 0) {
+      this.suspHeaveVel += impactImpulse * 0.65;
+      this.suspPitchVel -= impactImpulse * 1.1;
+    }
+
+    // Solve damped spring-damper ODEs: a = k * (target - x) - c * v
+    const targetHeave = THREE.MathUtils.clamp(roadStepErr * 0.35 - Math.abs(fwdAccel) * 0.0005, -susp.maxTravel, susp.maxTravel);
+    const heaveAcc = susp.heaveK * (targetHeave - this.suspHeave) - susp.heaveC * this.suspHeaveVel;
+    this.suspHeaveVel += heaveAcc * dt;
+    this.suspHeave = THREE.MathUtils.clamp(this.suspHeave + this.suspHeaveVel * dt, -susp.maxTravel, susp.maxTravel);
+
+    const brakeExtra = this.isBraking && fwdVel > 1.0 ? -0.022 : 0;
+    const inertialPitch = THREE.MathUtils.clamp(fwdAccel * susp.diveGain + brakeExtra, -0.11, 0.075);
+    const targetPitch = roadPitch * 0.85 + inertialPitch;
+    const pitchAcc = susp.pitchK * (targetPitch - this.pitch) - susp.pitchC * this.suspPitchVel;
+    this.suspPitchVel += pitchAcc * dt;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + this.suspPitchVel * dt, -0.11, 0.1);
+
+    const driftLean = isDrifting ? -Math.sign(steerInput || latAccel) * 0.02 : 0;
+    const inertialRoll = THREE.MathUtils.clamp(-latAccel * susp.rollGain + driftLean, -0.095, 0.095);
+    const targetRoll = roadRoll * 0.8 + inertialRoll;
+    const rollAcc = susp.rollK * (targetRoll - this.roll) - susp.rollC * this.suspRollVel;
+    this.suspRollVel += rollAcc * dt;
+    this.roll = THREE.MathUtils.clamp(this.roll + this.suspRollVel * dt, -0.115, 0.115);
 
     this.wheelSpin -= (fwdVel / 0.36) * dt;
 
@@ -704,9 +826,17 @@ export class Vehicle {
   syncMesh() {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.yaw;
+
+    // Sprung body heaves, dives under braking, leans in corners & settles on springs
+    this.bodyPivot.position.y = this.suspHeave;
     this.bodyPivot.rotation.x = this.pitch;
     this.bodyPivot.rotation.z = this.roll;
 
+    // Keep every wheel glued cleanly onto the road surface beneath it!
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i];
+      w.steerPivot.position.y = w.baseY + (w.groundY - this.y);
+    }
     for (const wp of this.wheelPivots) {
       wp.rotation.y = this.steerAngle;
     }

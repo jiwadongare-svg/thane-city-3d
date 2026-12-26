@@ -121,6 +121,7 @@ export class ThaneWorld {
     this.colliders = []; // { minX, maxX, minZ, maxZ, minY, maxY, tag }
     this.roads = []; // minimap / traffic metadata
     this.lakes = []; // minimap lake rectangles
+    this.speedBumps = []; // physical raised speed breakers sampled by wheel suspension
     this.districtLabels = [
       { name: 'BRAHMAND', x: 0, z: 22 },
       { name: 'GHODBUNDER RD', x: -12, z: -100 },
@@ -484,6 +485,33 @@ export class ThaneWorld {
     drive.position.set(13, 0.0, 24);
     drive.receiveShadow = true;
     this.scene.add(drive);
+
+    // Physical yellow-and-black Thane speed breakers (excites vehicle spring suspension!)
+    const bumpTex = makeCanvasTexture(128, 32, (ctx, w, h) => {
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#f5b93a' : '#1e293b';
+        ctx.fillRect((i * w) / 8, 0, w / 8, h);
+      }
+    });
+    const bumpMat = new THREE.MeshStandardMaterial({ map: bumpTex, roughness: 0.72, metalness: 0.05 });
+    const addSpeedBump = (x, z, width, alongZ = false, height = 0.14, halfSpan = 0.95) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(halfSpan, halfSpan, width, 14, 1, false, 0, Math.PI), bumpMat);
+      mesh.rotation.order = 'YXZ';
+      if (alongZ) {
+        mesh.rotation.set(0, Math.PI / 2, Math.PI / 2);
+      } else {
+        mesh.rotation.set(0, 0, Math.PI / 2);
+      }
+      mesh.scale.set(height / halfSpan, 1, 1);
+      mesh.position.set(x, 0.01, z);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.speedBumps.push({ x, z, halfWidth: width * 0.5, alongZ, height, halfSpan });
+    };
+    addSpeedBump(0, -34, 14.5, false); // Brahmand Main Ave North of Chowk
+    addSpeedBump(0, 38, 14.5, false);  // Brahmand Main Ave South near Safe House
+    addSpeedBump(0, -68, 14.5, false); // Approaching Ghodbunder Rd junction
+    addSpeedBump(-36, 0, 10.5, true);  // Brahmand West Cross Lane
 
     // Subtle yellow boundary chevron boards at edges of playable map
     const railMat = new THREE.MeshStandardMaterial({ color: 0xf4b63d, roughness: 0.6, metalness: 0.2 });
@@ -1415,6 +1443,17 @@ export class ThaneWorld {
       const deckH = getFlyoverDeckHeight(x);
       if (deckH <= 0.15 || currentY >= deckH - 1.65) {
         return deckH;
+      }
+    }
+    if (currentY < 1.2 && this.speedBumps?.length) {
+      for (let i = 0; i < this.speedBumps.length; i++) {
+        const b = this.speedBumps[i];
+        const along = b.alongZ ? Math.abs(z - b.z) : Math.abs(x - b.x);
+        if (along > b.halfWidth) continue;
+        const d = b.alongZ ? Math.abs(x - b.x) : Math.abs(z - b.z);
+        if (d < b.halfSpan) {
+          return b.height * 0.5 * (1 + Math.cos((Math.PI * d) / b.halfSpan));
+        }
       }
     }
     return 0;
