@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getFlyoverDeckHeight } from './world.js';
+import { getEmissiveMapPack } from './assets.js';
 
 /**
  * WorldLifeManager:
@@ -509,24 +510,34 @@ export class WorldLifeManager {
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x14171f, roughness: 0.9 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ee, metalness: 0.85, roughness: 0.24 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+    const ePack = getEmissiveMapPack();
     const headMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff1c4,
-      emissiveIntensity: 0.85,
-      roughness: 0.2,
+      color: 0xe2e8f0,
+      map: ePack.headLightMap,
+      emissive: 0xfff3cc,
+      emissiveMap: ePack.headLightMap,
+      emissiveIntensity: 0.14,
+      roughness: 0.18,
     });
     const tailNormalMat = new THREE.MeshStandardMaterial({
-      color: 0x991b1b,
-      emissive: 0xef4444,
-      emissiveIntensity: 0.45,
-      roughness: 0.25,
+      color: 0x7f1d1d,
+      map: ePack.tailLightMap,
+      emissive: 0xff3b3b,
+      emissiveMap: ePack.tailLightMap,
+      emissiveIntensity: 0.1,
+      roughness: 0.22,
     });
     const tailBrakeMat = new THREE.MeshStandardMaterial({
       color: 0xb91c1c,
-      emissive: 0xff0808,
-      emissiveIntensity: 1.85,
-      roughness: 0.18,
+      map: ePack.tailLightMap,
+      emissive: 0xff1f1f,
+      emissiveMap: ePack.tailLightMap,
+      emissiveIntensity: 2.35,
+      roughness: 0.16,
     });
+    this.trafficHeadMat = headMat;
+    this.trafficTailNormalMat = tailNormalMat;
+    this.trafficTailBrakeMat = tailBrakeMat;
     const autoTopMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
 
     const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
@@ -740,6 +751,9 @@ export class WorldLifeManager {
 
   _updateTraffic(dt, player, vehicles) {
     const safeDt = Math.max(0.004, dt);
+    const duskRamp = THREE.MathUtils.smoothstep(this.world.nightFactor ?? 0, 0.08, 0.82);
+    if (this.trafficHeadMat) this.trafficHeadMat.emissiveIntensity = 0.12 + duskRamp * 1.28;
+    if (this.trafficTailNormalMat) this.trafficTailNormalMat.emissiveIntensity = 0.08 + duskRamp * 1.15;
 
     // Collect world-space dynamic obstacles (player & idle parkable vehicles) so traffic brakes for them
     const roadObstacles = [];

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { makeCanvasTexture } from './assets.js';
+import { makeCanvasTexture, getEmissiveMapPack } from './assets.js';
 
 /**
  * Vehicle specifications for Thane City 3D (6 distinct drivable classes).
@@ -232,25 +232,30 @@ export class Vehicle {
   }
 
   _buildLightsAndSpot(frontZ, rearZ, y, halfW, withSpot = true) {
+    const ePack = getEmissiveMapPack();
     const headMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff0b8,
-      emissiveIntensity: 0.9,
+      color: 0xe2e8f0,
+      map: ePack.headLightMap,
+      emissive: 0xfff3cc,
+      emissiveMap: ePack.headLightMap,
+      emissiveIntensity: 0.18,
       roughness: 0.15,
     });
     for (const sx of [-halfW, halfW]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.15, 0.1), headMat);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.15, 0.1), headMat);
       hl.position.set(sx, y, frontZ);
       this.bodyPivot.add(hl);
       this.headlightMeshes.push(hl);
 
       const tailMat = new THREE.MeshStandardMaterial({
-        color: 0x991b1b,
-        emissive: 0xef4444,
-        emissiveIntensity: 0.55,
-        roughness: 0.2,
+        color: 0x7f1d1d,
+        map: ePack.tailLightMap,
+        emissive: 0xff3b3b,
+        emissiveMap: ePack.tailLightMap,
+        emissiveIntensity: 0.12,
+        roughness: 0.18,
       });
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.09), tailMat);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.15, 0.09), tailMat);
       tl.position.set(sx, y, rearZ);
       this.bodyPivot.add(tl);
       this.brakeLights.push(tailMat);
@@ -775,10 +780,15 @@ export class Vehicle {
 
     this.wheelSpin -= (fwdVel / 0.36) * dt;
 
+    const duskRamp = THREE.MathUtils.smoothstep(nightFactor, 0.08, 0.82);
     if (this.headlightSpot) {
-      this.headlightSpot.intensity = this.occupied ? nightFactor * 42 + 4 : nightFactor * 10;
+      this.headlightSpot.intensity = this.occupied ? duskRamp * 44 + 2.5 : duskRamp * 10;
     }
-    const brakeGlow = this.isBraking ? 2.4 : 0.35 + nightFactor * 0.85;
+    const headGlow = 0.14 + duskRamp * 1.28;
+    for (const hm of this.headlightMeshes) {
+      if (hm.material) hm.material.emissiveIntensity = headGlow;
+    }
+    const brakeGlow = this.isBraking ? 2.65 : 0.08 + duskRamp * 1.15;
     for (const bm of this.brakeLights) {
       bm.emissiveIntensity = brakeGlow;
     }

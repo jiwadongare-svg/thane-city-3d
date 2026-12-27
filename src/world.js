@@ -1894,10 +1894,19 @@ export class ThaneWorld {
     });
 
     for (const entry of this.nightMaterials) {
-      entry.mat.emissiveIntensity = THREE.MathUtils.lerp(entry.day, entry.night, nf);
+      const ramp =
+        entry.start !== undefined
+          ? THREE.MathUtils.smoothstep(nf, entry.start, entry.end ?? 0.85)
+          : nf;
+      entry.mat.emissiveIntensity = THREE.MathUtils.lerp(entry.day, entry.night, ramp);
     }
     for (const wm of this.windowMaterials) {
-      wm.emissiveIntensity = nf * 0.9;
+      if (wm && wm.mat) {
+        const ramp = THREE.MathUtils.smoothstep(nf, wm.start ?? 0.12, wm.end ?? 0.85);
+        wm.mat.emissiveIntensity = ramp * (wm.peak ?? 1.0);
+      } else if (wm) {
+        wm.emissiveIntensity = nf * 0.95;
+      }
     }
     for (const gl of this.garageSpotLights) {
       gl.intensity = THREE.MathUtils.lerp(5, 22, nf);

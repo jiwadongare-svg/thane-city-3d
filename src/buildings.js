@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getEmissiveMapPack } from './assets.js';
 
 /**
  * Deterministic PRNG so every building gets a reproducible, unique modular mix
@@ -110,6 +111,7 @@ export class ModularCityBuilder {
     this._signMatCache = new Map();
     this._lastPaletteIdx = -1;
     this._buildCount = 0;
+    this.stats = { darkWindows: 0, earlyWindows: 0, coolWindows: 0, lateWindows: 0, shopWindows: 0, shopSigns: 0 };
   }
 
   _initSharedKit() {
@@ -139,39 +141,68 @@ export class ModularCityBuilder {
       this.gi.patchMaterial(this.awnMat);
     }
 
-    // Window glass materials (split into 2 groups: dark reflective vs warm night-lit)
-    this.winDarkMat = new THREE.MeshStandardMaterial({
-      color: 0x213b54,
-      roughness: 0.14,
-      metalness: 0.72,
-      emissive: 0x0b1a29,
-      emissiveIntensity: 0.05,
-    });
-    this.winLitWarmMat = new THREE.MeshStandardMaterial({
-      color: 0x29445e,
-      roughness: 0.16,
-      metalness: 0.68,
-      emissive: 0xffcf78,
-      emissiveIntensity: 0.0,
-    });
-    this.winLitCoolMat = new THREE.MeshStandardMaterial({
-      color: 0x2d4e6b,
-      roughness: 0.16,
-      metalness: 0.68,
-      emissive: 0x9cd4ff,
-      emissiveIntensity: 0.0,
-    });
-    this.windowMaterials.push(this.winLitWarmMat, this.winLitCoolMat);
+    const ePack = getEmissiveMapPack();
 
-    // Commercial curtain-wall glass tintable material
+    // Window glass materials (~43% stay permanently dark so flats feel inhabited;
+    // lit windows carry interior-curtain/blind emissive maps & turn on slowly across sunset!)
+    this.winDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x1a3044,
+      roughness: 0.12,
+      metalness: 0.76,
+      emissive: 0x000000,
+      emissiveIntensity: 0.0,
+    });
+    this.winEarlyWarmMat = new THREE.MeshStandardMaterial({
+      color: 0x243c54,
+      roughness: 0.15,
+      metalness: 0.68,
+      emissive: 0xffd280,
+      emissiveMap: ePack.winWarmMap,
+      emissiveIntensity: 0.0,
+    });
+    this.winCoolTvMat = new THREE.MeshStandardMaterial({
+      color: 0x26435e,
+      roughness: 0.15,
+      metalness: 0.68,
+      emissive: 0xa6dcff,
+      emissiveMap: ePack.winCoolMap,
+      emissiveIntensity: 0.0,
+    });
+    this.winLateWarmMat = new THREE.MeshStandardMaterial({
+      color: 0x223a50,
+      roughness: 0.15,
+      metalness: 0.68,
+      emissive: 0xffbf66,
+      emissiveMap: ePack.winWarmMap,
+      emissiveIntensity: 0.0,
+    });
+    this.shopGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x2b3e50,
+      roughness: 0.14,
+      metalness: 0.65,
+      emissive: 0xffe49c,
+      emissiveMap: ePack.shopGlassMap,
+      emissiveIntensity: 0.0,
+    });
+
+    // Commercial curtain-wall glass with multi-floor grid emissive map (~44% dark offices!)
     this.commGlassMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.12,
       metalness: 0.8,
-      emissive: 0x7ebde8,
+      emissive: 0xffffff,
+      emissiveMap: ePack.commOfficeMap,
       emissiveIntensity: 0.0,
     });
-    this.windowMaterials.push(this.commGlassMat);
+
+    // Staggered sunset turn-on curves driven smoothly by world nightFactor (0 -> 1)
+    this.windowMaterials.push(
+      { mat: this.shopGlassMat, start: 0.08, end: 0.62, peak: 1.25 },
+      { mat: this.winEarlyWarmMat, start: 0.12, end: 0.64, peak: 1.18 },
+      { mat: this.winCoolTvMat, start: 0.24, end: 0.78, peak: 1.05 },
+      { mat: this.winLateWarmMat, start: 0.42, end: 0.94, peak: 1.12 },
+      { mat: this.commGlassMat, start: 0.2, end: 0.84, peak: 1.15 }
+    );
   }
 
   _getShopSignMat(signIdx, bgHex) {
@@ -182,11 +213,12 @@ export class ModularCityBuilder {
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       emissiveMap: tex,
-      emissive: 0xffffff,
-      emissiveIntensity: 0.15,
-      roughness: 0.42,
+      emissive: 0xfff6dc,
+      emissiveIntensity: 0.05,
+      roughness: 0.38,
     });
-    this.nightMaterials.push({ mat, day: 0.06, night: 0.9 });
+    this.nightMaterials.push({ mat, day: 0.04, night: 1.45, start: 0.1, end: 0.75 });
+    this.stats.shopSigns++;
     this._signMatCache.set(key, mat);
     return mat;
   }
@@ -374,14 +406,30 @@ export class ModularCityBuilder {
     return totalH;
   }
 
+  _pickWindowMaterial(rng) {
+    const roll = rng();
+    if (roll < 0.43) {
+      this.stats.darkWindows++;
+      return { mat: this.winDarkMat, key: 'winDark' };
+    }
+    if (roll < 0.65) {
+      this.stats.earlyWindows++;
+      return { mat: this.winEarlyWarmMat, key: 'winEarlyWarm' };
+    }
+    if (roll < 0.79) {
+      this.stats.coolWindows++;
+      return { mat: this.winCoolTvMat, key: 'winCoolTv' };
+    }
+    this.stats.lateWindows++;
+    return { mat: this.winLateWarmMat, key: 'winLateWarm' };
+  }
+
   _buildWindow(bx, bz, halfW, halfD, face, u, y, style, p, rng) {
     const ww = style === 2 ? 2.1 : style === 1 ? 1.55 : 1.35;
     const wh = style === 1 ? 1.95 : 1.45;
 
-    // Pick dark reflective or warm/cool lit glass (some stay dark so it feels lived in!)
-    const litRoll = rng();
-    const gMat = litRoll > 0.66 ? this.winLitWarmMat : litRoll > 0.5 ? this.winLitCoolMat : this.winDarkMat;
-    const gKey = litRoll > 0.66 ? 'winWarm' : litRoll > 0.5 ? 'winCool' : 'winDark';
+    // Leave ~43% of residential windows dark so occupied flats feel natural
+    const { mat: gMat, key: gKey } = this._pickWindowMaterial(rng);
 
     // Outer recessed dark surround frame
     const framePos = this._faceToWorld(bx, bz, halfW, halfD, face, u, y, 0.06);
@@ -414,9 +462,7 @@ export class ModularCityBuilder {
     this._pushPart('trim', this.boxGeo, this.trimMat, slabPos, bw, 0.22, depth, p.trim, true, true);
 
     // Sliding glass balcony door recessed behind slab
-    const litRoll = rng();
-    const gMat = litRoll > 0.65 ? this.winLitWarmMat : litRoll > 0.5 ? this.winLitCoolMat : this.winDarkMat;
-    const gKey = litRoll > 0.65 ? 'winWarm' : litRoll > 0.5 ? 'winCool' : 'winDark';
+    const { mat: gMat, key: gKey } = this._pickWindowMaterial(rng);
     const doorFrame = this._faceToWorld(bx, bz, halfW, halfD, face, u, floorY + 1.25, 0.06);
     this._pushPart('dark', this.boxGeo, this.darkFrameMat, doorFrame, 1.55, 2.15, 0.12);
     const doorGlass = this._faceToWorld(bx, bz, halfW, halfD, face, u, floorY + 1.25, 0.11);
@@ -475,7 +521,8 @@ export class ModularCityBuilder {
       if (isShutter) {
         this._pushPart('shutter', this.boxGeo, this.shutterMat, innerPos, bayW - 0.56, 2.45, 0.08);
       } else {
-        this._pushPart('winWarm', this.boxGeo, this.winLitWarmMat, innerPos, bayW - 0.56, 2.38, 0.06);
+        this.stats.shopWindows++;
+        this._pushPart('shopGlass', this.boxGeo, this.shopGlassMat, innerPos, bayW - 0.56, 2.38, 0.06);
       }
     }
 
