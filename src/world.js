@@ -43,17 +43,73 @@ export function isOnFlyoverFootprint(x, z, margin = 0) {
   );
 }
 
-const TIME_PRESETS = [
+// Continuous 24-hour sky & mood curve driven by one `timeOfDay` scalar (Blue -> Orange -> Purple -> Night -> Dawn)
+const SKY_KEYFRAMES = [
   {
-    name: 'Morning',
+    hour: 0.0,
+    topSky: 0x050816,
+    midSky: 0x0d1330,
+    sky: 0x161d42,
+    cloud: 0x262f52,
+    fog: 0x101733,
+    sunColor: 0x8fa8e6,
+    sunsetBelt: 0x262d54,
+    sunsetStrength: 0.0,
+    sunIntensity: 0.82,
+    hemiSky: 0x2d3f6b,
+    hemiGround: 0x10131d,
+    hemiIntensity: 0.48,
+    envIntensity: 0.16,
+    exposure: 1.12,
+    nightFactor: 1.0,
+  },
+  {
+    hour: 5.0,
+    topSky: 0x120f36,
+    midSky: 0x3b225c,
+    sky: 0x6b356e,
+    cloud: 0x5c3c6b,
+    fog: 0x32224d,
+    sunColor: 0xd97398,
+    sunsetBelt: 0xb04882,
+    sunsetStrength: 0.42,
+    sunIntensity: 0.65,
+    hemiSky: 0x5e4a7d,
+    hemiGround: 0x20182a,
+    hemiIntensity: 0.52,
+    envIntensity: 0.22,
+    exposure: 1.08,
+    nightFactor: 0.88,
+  },
+  {
+    hour: 6.2,
+    topSky: 0x2d4a94,
+    midSky: 0xd16c73,
+    sky: 0xffa054,
+    cloud: 0xffcfad,
+    fog: 0xe6956c,
+    sunColor: 0xffb36b,
+    sunsetBelt: 0xff7733,
+    sunsetStrength: 0.64,
+    sunIntensity: 2.35,
+    hemiSky: 0xffcfa3,
+    hemiGround: 0x453038,
+    hemiIntensity: 0.82,
+    envIntensity: 0.38,
+    exposure: 1.04,
+    nightFactor: 0.34,
+  },
+  {
     hour: 8.5,
-    topSky: 0x357ad1,
-    sky: 0xb7dcfa,
+    topSky: 0x2d74cf,
+    midSky: 0x6ab3f2,
+    sky: 0xbce2ff,
     cloud: 0xffffff,
-    fog: 0xb6daf7,
+    fog: 0xb5dbf8,
     sunColor: 0xfff3d6,
+    sunsetBelt: 0xffd296,
+    sunsetStrength: 0.04,
     sunIntensity: 3.15,
-    sunPos: [78, 66, 62],
     hemiSky: 0xc2e2ff,
     hemiGround: 0x5c5345,
     hemiIntensity: 1.05,
@@ -62,49 +118,106 @@ const TIME_PRESETS = [
     nightFactor: 0.0,
   },
   {
-    name: 'Golden Hour',
-    hour: 17.5,
-    topSky: 0x4b5c99,
-    sky: 0xf4a064,
-    cloud: 0xffd5b0,
-    fog: 0xe6a17a,
-    sunColor: 0xffb36b,
-    sunIntensity: 2.95,
-    sunPos: [-98, 28, 42],
-    hemiSky: 0xffcfa3,
-    hemiGround: 0x453038,
-    hemiIntensity: 0.9,
-    envIntensity: 0.45,
+    hour: 12.5,
+    topSky: 0x1e60cc,
+    midSky: 0x54a2f0,
+    sky: 0xbce4ff,
+    cloud: 0xffffff,
+    fog: 0xb7dff9,
+    sunColor: 0xfff7e3,
+    sunsetBelt: 0xffffff,
+    sunsetStrength: 0.0,
+    sunIntensity: 3.3,
+    hemiSky: 0xd4ecff,
+    hemiGround: 0x685f52,
+    hemiIntensity: 1.12,
+    envIntensity: 0.58,
+    exposure: 1.0,
+    nightFactor: 0.0,
+  },
+  {
+    hour: 16.0,
+    topSky: 0x2a60bd,
+    midSky: 0x74a3db,
+    sky: 0xdce4ee,
+    cloud: 0xfcf6ed,
+    fog: 0xcbd9eb,
+    sunColor: 0xffe4b8,
+    sunsetBelt: 0xffb366,
+    sunsetStrength: 0.14,
+    sunIntensity: 3.05,
+    hemiSky: 0xd4e2f4,
+    hemiGround: 0x5c5145,
+    hemiIntensity: 1.0,
+    envIntensity: 0.52,
     exposure: 1.02,
-    nightFactor: 0.52,
+    nightFactor: 0.04,
   },
   {
-    name: 'Evening Dusk',
-    hour: 19.25,
-    topSky: 0x161f3d,
-    sky: 0x36446e,
-    cloud: 0x626b91,
-    fog: 0x222c4a,
-    sunColor: 0x9ab3ff,
+    hour: 17.65,
+    topSky: 0x3a428c,
+    midSky: 0xe87b42,
+    sky: 0xff9d3b,
+    cloud: 0xffcca3,
+    fog: 0xe89056,
+    sunColor: 0xffa647,
+    sunsetBelt: 0xff6e24,
+    sunsetStrength: 0.72,
+    sunIntensity: 2.75,
+    hemiSky: 0xffc696,
+    hemiGround: 0x4d2f34,
+    hemiIntensity: 0.88,
+    envIntensity: 0.44,
+    exposure: 1.03,
+    nightFactor: 0.28,
+  },
+  {
+    hour: 18.55,
+    topSky: 0x1c144a,
+    midSky: 0x732d8c,
+    sky: 0xcb4f85,
+    cloud: 0x995294,
+    fog: 0x5f2d6d,
+    sunColor: 0xf07898,
+    sunsetBelt: 0xb83eb5,
+    sunsetStrength: 0.58,
     sunIntensity: 1.15,
-    sunPos: [-65, 58, -45],
-    hemiSky: 0x526491,
-    hemiGround: 0x1c1d28,
-    hemiIntensity: 0.65,
-    envIntensity: 0.25,
-    exposure: 1.08,
-    nightFactor: 0.92,
+    hemiSky: 0x8d5299,
+    hemiGround: 0x281c36,
+    hemiIntensity: 0.68,
+    envIntensity: 0.28,
+    exposure: 1.07,
+    nightFactor: 0.76,
   },
   {
-    name: 'Thane Night',
+    hour: 19.35,
+    topSky: 0x0e0c2b,
+    midSky: 0x2b1d54,
+    sky: 0x4b2b6e,
+    cloud: 0x473668,
+    fog: 0x241b45,
+    sunColor: 0x9aa8ff,
+    sunsetBelt: 0x6d359c,
+    sunsetStrength: 0.24,
+    sunIntensity: 0.88,
+    hemiSky: 0x4f4882,
+    hemiGround: 0x191729,
+    hemiIntensity: 0.56,
+    envIntensity: 0.21,
+    exposure: 1.1,
+    nightFactor: 0.94,
+  },
+  {
     hour: 22.0,
-    topSky: 0x050914,
-    sky: 0x0d172c,
-    cloud: 0x26324d,
-    fog: 0x0f182c,
+    topSky: 0x050816,
+    midSky: 0x0e1432,
+    sky: 0x181f45,
+    cloud: 0x262f54,
+    fog: 0x111834,
     sunColor: 0x8fa8e6,
-    sunIntensity: 0.78,
-    sunPos: [55, 75, -55],
+    sunsetBelt: 0x262d54,
+    sunsetStrength: 0.0,
+    sunIntensity: 0.82,
     hemiSky: 0x2d3f6b,
     hemiGround: 0x10131d,
     hemiIntensity: 0.48,
@@ -112,6 +225,14 @@ const TIME_PRESETS = [
     exposure: 1.12,
     nightFactor: 1.0,
   },
+];
+
+const TIME_PRESETS = [
+  { name: 'Morning Blue', hour: 8.5 },
+  { name: 'Midday Blue', hour: 12.5 },
+  { name: 'Sunset Orange', hour: 17.65 },
+  { name: 'Purple Twilight', hour: 18.55 },
+  { name: 'Thane Night', hour: 22.0 },
 ];
 
 export class ThaneWorld {
@@ -136,11 +257,12 @@ export class ThaneWorld {
     this.windowMaterials = [];
     this.garageSpotLights = [];
 
-    // Lighting state (auto day/evening progression)
-    this.timeHours = 8.5; // crisp sunlit morning with visible sun, clouds & gentle god rays
+    // Canonical single-scalar timeOfDay (hours 0..24) controlling solar arc, shadows & sky palette
+    this.timeHours = 8.5;
     this.autoCycle = true;
-    this.cycleSpeed = 0.032; // hours per real second (~12.5 min full day)
+    this.cycleSpeed = 0.045; // hours per real second (~9 min full day-night cycle)
     this.nightFactor = 0;
+    this.shadowStretch = 1.0;
 
     this._setupEnvironment();
     this._setupLights();
@@ -155,6 +277,21 @@ export class ThaneWorld {
     this._buildTreesAndHills();
     this._buildPhase2Districts();
     this._applyLighting(this.timeHours);
+  }
+
+  get timeOfDay() {
+    return this.timeHours;
+  }
+
+  set timeOfDay(h) {
+    this.setTimeOfDay(h);
+  }
+
+  setTimeOfDay(h) {
+    const val = Number.isFinite(h) ? h : 0;
+    this.timeHours = ((val % 24) + 24) % 24;
+    this._applyLighting(this.timeHours);
+    return this.timeHours;
   }
 
   _setupEnvironment() {
@@ -180,16 +317,17 @@ export class ThaneWorld {
     this.sunLight.shadow.mapSize.set(2048, 2048);
     const cam = this.sunLight.shadow.camera;
     cam.near = 10;
-    cam.far = 260;
-    cam.left = -85;
-    cam.right = 85;
-    cam.top = 85;
-    cam.bottom = -85;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.045;
+    cam.far = 380;
+    cam.left = -118;
+    cam.right = 118;
+    cam.top = 118;
+    cam.bottom = -118;
+    this.sunLight.shadow.bias = -0.00055;
+    this.sunLight.shadow.normalBias = 0.05;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     this._sunOffset = new THREE.Vector3(70, 88, 55);
+    this._visualSunDir = new THREE.Vector3(0.6, 0.55, 0.36).normalize();
 
     // Subtle warm fill at Brahmand Chowk monument (no shadow cost)
     this.chowkLight = new THREE.PointLight(0xffcb78, 0, 36, 1.4);
@@ -1651,8 +1789,7 @@ export class ThaneWorld {
       }
     }
     const next = TIME_PRESETS[(bestIdx + 1) % TIME_PRESETS.length];
-    this.timeHours = next.hour;
-    this._applyLighting(this.timeHours);
+    this.setTimeOfDay(next.hour);
     return next.name;
   }
 
@@ -1665,47 +1802,72 @@ export class ThaneWorld {
 
   _lerpPreset(h) {
     const wrapped = ((h % 24) + 24) % 24;
-    const keys = [
-      { ...TIME_PRESETS[3], hour: 22.0 - 24 },
-      ...TIME_PRESETS,
-      { ...TIME_PRESETS[0], hour: 8.5 + 24 },
-    ];
+    const keys = [...SKY_KEYFRAMES, { ...SKY_KEYFRAMES[0], hour: 24.0 }];
     for (let i = 0; i < keys.length - 1; i++) {
       const a = keys[i];
       const b = keys[i + 1];
       if (wrapped >= a.hour && wrapped <= b.hour) {
-        const t = (wrapped - a.hour) / Math.max(0.001, b.hour - a.hour);
+        const rawT = (wrapped - a.hour) / Math.max(0.001, b.hour - a.hour);
+        const t = rawT * rawT * (3 - 2 * rawT); // smoothstep for silky sky color transitions
         return { a, b, t };
       }
     }
-    return { a: TIME_PRESETS[0], b: TIME_PRESETS[0], t: 0 };
+    return { a: SKY_KEYFRAMES[0], b: SKY_KEYFRAMES[0], t: 0 };
   }
 
   _applyLighting(h) {
-    const { a, b, t } = this._lerpPreset(h);
+    const wrapped = ((h % 24) + 24) % 24;
+    const { a, b, t } = this._lerpPreset(wrapped);
     const topSky = new THREE.Color(a.topSky).lerp(new THREE.Color(b.topSky), t);
+    const midSky = new THREE.Color(a.midSky).lerp(new THREE.Color(b.midSky), t);
     const sky = new THREE.Color(a.sky).lerp(new THREE.Color(b.sky), t);
     const cloudCol = new THREE.Color(a.cloud).lerp(new THREE.Color(b.cloud), t);
     const fog = new THREE.Color(a.fog).lerp(new THREE.Color(b.fog), t);
     const sunCol = new THREE.Color(a.sunColor).lerp(new THREE.Color(b.sunColor), t);
+    const sunsetBelt = new THREE.Color(a.sunsetBelt).lerp(new THREE.Color(b.sunsetBelt), t);
+    const sunsetStrength = THREE.MathUtils.lerp(a.sunsetStrength, b.sunsetStrength, t);
     const hemiSky = new THREE.Color(a.hemiSky).lerp(new THREE.Color(b.hemiSky), t);
     const hemiGround = new THREE.Color(a.hemiGround).lerp(new THREE.Color(b.hemiGround), t);
+
+    // Compute continuous orbital sun trajectory from the single timeOfDay scalar (05:45 East -> 12:00 Noon -> 18:15 West)
+    const sunTheta = ((wrapped - 5.75) / (18.25 - 5.75)) * Math.PI;
+    const rawSx = Math.cos(sunTheta);
+    const rawSy = Math.sin(sunTheta) * 0.9;
+    const rawSz = 0.36;
+    this._visualSunDir.set(rawSx, rawSy, rawSz).normalize();
+
+    // Directional shadow-casting vector stretches shadows naturally up to ~7.3x at low sunrise/sunset angles
+    // before handing off seamlessly across horizon crossing to cool moonlight shadows.
+    const dayBlend = THREE.MathUtils.smoothstep(this._visualSunDir.y, -0.02, 0.1);
+    const moonBlend = THREE.MathUtils.smoothstep(-this._visualSunDir.y, 0.02, 0.14);
+    const baseSunInt = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+    let activeDir;
+    let activeIntensity;
+
+    if (this._visualSunDir.y >= -0.02) {
+      activeDir = new THREE.Vector3(
+        this._visualSunDir.x,
+        Math.max(0.135, this._visualSunDir.y),
+        this._visualSunDir.z
+      ).normalize();
+      activeIntensity = baseSunInt * (0.25 + 0.75 * dayBlend);
+    } else {
+      activeDir = new THREE.Vector3(-rawSx * 0.55, 0.72, -0.42).normalize();
+      activeIntensity = baseSunInt * moonBlend;
+    }
+
+    this._sunOffset.copy(activeDir).multiplyScalar(165);
+    this.shadowStretch = +(Math.hypot(activeDir.x, activeDir.z) / Math.max(0.12, activeDir.y)).toFixed(2);
 
     this.scene.background.copy(sky);
     this.scene.fog.color.copy(fog);
     this.sunLight.color.copy(sunCol);
-    this.sunLight.intensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+    this.sunLight.intensity = activeIntensity;
     this.hemiLight.color.copy(hemiSky);
     this.hemiLight.groundColor.copy(hemiGround);
     this.hemiLight.intensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
     this.scene.environmentIntensity = THREE.MathUtils.lerp(a.envIntensity, b.envIntensity, t);
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(a.exposure, b.exposure, t);
-
-    this._sunOffset.set(
-      THREE.MathUtils.lerp(a.sunPos[0], b.sunPos[0], t),
-      THREE.MathUtils.lerp(a.sunPos[1], b.sunPos[1], t),
-      THREE.MathUtils.lerp(a.sunPos[2], b.sunPos[2], t)
-    );
 
     const nf = THREE.MathUtils.lerp(a.nightFactor, b.nightFactor, t);
     this.nightFactor = nf;
@@ -1713,9 +1875,13 @@ export class ThaneWorld {
 
     this.atmosphere.applyLighting({
       topColor: topSky,
+      midColor: midSky,
       horizonColor: sky,
       sunColor: sunCol,
+      sunsetBelt,
+      sunsetStrength,
       sunOffset: this._sunOffset,
+      visualSunDir: this._visualSunDir,
       nightFactor: nf,
       cloudColor: cloudCol,
     });
@@ -1724,7 +1890,7 @@ export class ThaneWorld {
       sunOffset: this._sunOffset,
       sunColor: sunCol,
       nightFactor: nf,
-      skyColor: sky,
+      skyColor: midSky,
     });
 
     for (const entry of this.nightMaterials) {
@@ -1740,8 +1906,7 @@ export class ThaneWorld {
 
   update(dt, focusX, focusZ, camera = null) {
     if (this.autoCycle) {
-      this.timeHours = (this.timeHours + dt * this.cycleSpeed) % 24;
-      this._applyLighting(this.timeHours);
+      this.setTimeOfDay(this.timeHours + dt * this.cycleSpeed);
     }
     this.sunLight.target.position.set(focusX, 0, focusZ);
     this.sunLight.position.set(

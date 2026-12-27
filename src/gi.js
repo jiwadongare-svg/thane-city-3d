@@ -180,8 +180,8 @@ export class GlobalIlluminationSystem {
     this.streetBounceLight.color.copy(streetDay).lerp(streetNight, nightFactor);
 
     const wallWarm = new THREE.Color(0xe89c70).lerp(sunColor, 0.35);
-    const wallCool = new THREE.Color(0x7cb8d9).lerp(skyColor, 0.35);
-    this.wallBounceLight.color.copy(wallWarm).lerp(new THREE.Color(0x3a4a70), nightFactor);
+    const wallCool = new THREE.Color(0x7cb8d9).lerp(skyColor, 0.55);
+    this.wallBounceLight.color.copy(wallWarm).lerp(new THREE.Color(0x4a386e), nightFactor * 0.85);
 
     this.uniforms.uStreetBounceCol.value.copy(this.streetBounceLight.color);
     this.uniforms.uWallBounceWarm.value.copy(wallWarm).lerp(new THREE.Color(0x4a382b), nightFactor);

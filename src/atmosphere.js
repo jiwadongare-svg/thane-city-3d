@@ -22,9 +22,12 @@ export class AtmosphereSystem {
 
   _buildSkyDome() {
     this.skyUniforms = {
-      uTopColor: { value: new THREE.Color(0x3a82d6) },
-      uHorizonColor: { value: new THREE.Color(0xbce0fd) },
+      uTopColor: { value: new THREE.Color(0x2d74cf) },
+      uMidColor: { value: new THREE.Color(0x6ab3f2) },
+      uHorizonColor: { value: new THREE.Color(0xbce2ff) },
       uSunColor: { value: new THREE.Color(0xfff1c4) },
+      uSunsetBelt: { value: new THREE.Color(0xff7b2e) },
+      uSunsetStrength: { value: 0.0 },
       uSunDir: { value: this.sunDir.clone() },
       uNight: { value: 0.0 },
       uTime: { value: 0.0 },
@@ -44,8 +47,11 @@ export class AtmosphereSystem {
       `,
       fragmentShader: /* glsl */ `
         uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
         uniform vec3 uHorizonColor;
         uniform vec3 uSunColor;
+        uniform vec3 uSunsetBelt;
+        uniform float uSunsetStrength;
         uniform vec3 uSunDir;
         uniform float uNight;
         uniform float uTime;
@@ -60,25 +66,32 @@ export class AtmosphereSystem {
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.62));
 
-          // Sun Mie glow halo
+          // 3-stop smooth atmospheric gradient: horizon -> mid-sky belt -> zenith
+          float midMix = smoothstep(0.0, 0.22, h);
+          float topMix = smoothstep(0.15, 0.85, h);
+          vec3 col = mix(uHorizonColor, uMidColor, midMix);
+          col = mix(col, uTopColor, topMix);
+
+          // Directional sunset & twilight azimuthal scatter belt (orange -> rose -> purple)
+          vec2 dXZ = normalize(vec2(dir.x, dir.z) + vec2(1e-4, 0.0));
+          vec2 sXZ = normalize(vec2(uSunDir.x, uSunDir.z) + vec2(1e-4, 0.0));
+          float sunAz = pow(max(dot(dXZ, sXZ), 0.0), 2.1);
+          col += uSunsetBelt * exp(-h * 4.8) * (0.34 + 0.66 * sunAz) * uSunsetStrength;
+
+          // Sun Mie glow halo (tracks actual orbital sun smoothly to horizon & fades cleanly after sunset)
+          float sunAbove = smoothstep(-0.08, 0.14, uSunDir.y);
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-          float halo = pow(sunDot, 14.0) * 0.42 + pow(sunDot, 180.0) * 0.95;
-          col += uSunColor * halo * (1.0 - uNight * 0.85);
+          float halo = (pow(sunDot, 12.0) * 0.44 + pow(sunDot, 180.0) * 0.95) * sunAbove;
+          col += uSunColor * halo * (1.0 - uNight * 0.72);
 
-          // Gentle warm horizon scatter when sun is low
-          float lowSun = 1.0 - clamp(uSunDir.y * 1.9, 0.0, 1.0);
-          float horizonBand = exp(-abs(dir.y) * 7.5);
-          col += uSunColor * horizonBand * lowSun * 0.24 * (1.0 - uNight * 0.75);
-
-          // Subtle night stars (only at deep dusk / night, never during golden hour!)
-          if (uNight > 0.68 && dir.y > 0.08) {
+          // Night & deep purple twilight stars
+          if (uNight > 0.56 && dir.y > 0.06) {
             vec2 sp = floor(dir.xz / max(0.12, dir.y) * 95.0);
             float n = hash21(sp);
-            if (n > 0.9945) {
+            if (n > 0.9942) {
               float tw = 0.55 + 0.45 * sin(uTime * 2.4 + n * 180.0);
-              col += vec3(0.92, 0.95, 1.0) * tw * smoothstep(0.68, 0.98, uNight) * smoothstep(0.08, 0.35, dir.y);
+              col += vec3(0.92, 0.94, 1.0) * tw * smoothstep(0.56, 0.94, uNight) * smoothstep(0.06, 0.34, dir.y);
             }
           }
 
@@ -309,28 +322,33 @@ export class AtmosphereSystem {
     return mesh;
   }
 
-  applyLighting({ topColor, horizonColor, sunColor, sunOffset, nightFactor, cloudColor }) {
-    this.sunDir.copy(sunOffset).normalize();
+  applyLighting({ topColor, midColor, horizonColor, sunColor, sunsetBelt, sunsetStrength = 0, sunOffset, visualSunDir, nightFactor, cloudColor }) {
+    this.sunDir.copy(visualSunDir ?? sunOffset).normalize();
     this.skyUniforms.uTopColor.value.copy(topColor);
+    this.skyUniforms.uMidColor.value.copy(midColor ?? topColor);
     this.skyUniforms.uHorizonColor.value.copy(horizonColor);
     this.skyUniforms.uSunColor.value.copy(sunColor);
+    if (sunsetBelt) this.skyUniforms.uSunsetBelt.value.copy(sunsetBelt);
+    this.skyUniforms.uSunsetStrength.value = sunsetStrength;
     this.skyUniforms.uSunDir.value.copy(this.sunDir);
     this.skyUniforms.uNight.value = nightFactor;
 
-    // Position sun disc & god rays far along sun vector
+    // Position visible sun disc along true orbital trajectory; fade gracefully below horizon
+    const sunVis = THREE.MathUtils.smoothstep(this.sunDir.y, -0.1, 0.12);
+    this.sunAnchor.visible = sunVis > 0.01;
     this.sunSprite.material.color.copy(sunColor);
-    this.sunSprite.material.opacity = THREE.MathUtils.lerp(1.0, 0.14, nightFactor);
+    this.sunSprite.material.opacity = THREE.MathUtils.lerp(0.1, 1.0, sunVis) * (1.0 - nightFactor * 0.45);
 
-    // God rays strongest during golden hour & crisp sunlit morning; fade at night
-    const lowSunBoost = 1.0 - THREE.MathUtils.clamp((this.sunDir.y - 0.18) * 1.1, 0.0, 0.65);
+    // God rays peak during low morning / golden sunset sun and fade out once sun dips below horizon
+    const lowSunBoost = 1.0 - THREE.MathUtils.clamp((this.sunDir.y - 0.12) * 1.15, 0.0, 0.68);
     this.godRayMat.color.copy(sunColor);
-    this.godRayMat.opacity = (0.34 * lowSunBoost) * (1.0 - nightFactor * 0.92);
-    this.godRaysGroup.visible = nightFactor < 0.85;
+    this.godRayMat.opacity = 0.36 * lowSunBoost * sunVis * (1.0 - nightFactor * 0.8);
+    this.godRaysGroup.visible = sunVis > 0.06 && nightFactor < 0.85;
 
-    // Clouds tinted smoothly across day/sunset/night
+    // Clouds pick up blue daylight, golden orange sunset, and purple twilight hues
     this.cloudMat.color.copy(cloudColor);
-    this.cloudMat.emissive.copy(sunColor);
-    this.cloudMat.emissiveIntensity = THREE.MathUtils.lerp(0.16, 0.02, nightFactor);
+    this.cloudMat.emissive.copy(sunsetStrength > 0.15 && sunsetBelt ? sunsetBelt : sunColor);
+    this.cloudMat.emissiveIntensity = THREE.MathUtils.lerp(0.16, 0.03, nightFactor) + sunsetStrength * 0.18;
 
     for (const wm of this.waterMaterials) {
       wm.uniforms.uSunDir.value.copy(this.sunDir);
@@ -348,7 +366,7 @@ export class AtmosphereSystem {
     this.skyDome.position.set(focusX, 0, focusZ);
     this.sunAnchor.position.set(
       focusX + this.sunDir.x * 320,
-      Math.max(18, this.sunDir.y * 260),
+      Math.max(-28, this.sunDir.y * 320),
       focusZ + this.sunDir.z * 320
     );
     if (camera) {
